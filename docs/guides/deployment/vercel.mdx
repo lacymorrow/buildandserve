@@ -28,13 +28,21 @@ Don't override the build or install commands in the Vercel dashboard — dashboa
 ## One build command
 
 ```bash
-bun run build      # bun run generate && NODE_OPTIONS='--max-old-space-size=6144' next build --turbopack
+bun run build      # bun run generate && NODE_OPTIONS='--max-old-space-size=4096' next build --turbopack
 bun run generate   # providers index, content manifests, docs images, fumadocs-mdx types
 ```
 
 Vercel runs the same `build` your machine runs. There used to be a separate `build:vercel`, and the two drifted: the Vercel one skipped `sync-docs-images` and `fumadocs-mdx`, so the fumadocs generator only ever ran at install time on Vercel. A fumadocs version bump then killed three cold builds one second into "Creating an optimized production build" while the same tree built fine locally. One script cannot drift that way.
 
 `generate` is also the `postinstall` step, so a fresh clone can run `dev` or `typecheck` without a build first. The heap cap lives in the `build` script rather than a Vercel environment variable, which keeps it scoped to the build and visible in the repo — `NODE_OPTIONS` set as a project env var would also apply to every serverless function at runtime. Shipkit's dependency graph (Payload CMS, Builder.io, MDX pipeline) can exceed the default heap, which surfaces as an OOM kill or a silent exit code 137.
+
+Keep the cap well under the container's 8GB. Turbopack's native allocations are not counted against the V8 heap, so a generous cap starves them: at 6144 the production build was SIGKILLed by the container OOM killer with no `JavaScript heap out of memory` line, because V8 had not yet collected. 4096 leaves enough headroom.
+
+Only the production target hits that ceiling, since production enables more features and prerenders more pages. Preview builds pass at caps that production dies on, so validate any change to the cap against production env without touching the live alias:
+
+```bash
+vercel deploy --prod --skip-domain --force
+```
 
 A drift test (`tests/unit/config/build-scripts.test.ts`) asserts that `vercel.json` points at `build`, that `build` calls `generate`, and that no second build script exists.
 

@@ -13,7 +13,7 @@
   "type": "module",
   "scripts": {
     "generate": "node scripts/generate-providers.ts && node scripts/prebuild-content.mjs && node scripts/sync-docs-images.mjs && fumadocs-mdx",
-    "build": "bun run generate && NODE_OPTIONS='--max-old-space-size=6144' next build --turbopack",
+    "build": "bun run generate && NODE_OPTIONS='--max-old-space-size=4096' next build --turbopack",
     "clean": "rm next-env.d.ts ; rm package-lock.json ; rm pnpm-lock.yaml ; rm bun.lockb ; rm -rf .next ; rm -rf node_modules ; rm -rf .turbo",
     "clean:cache": "rm -rf .next/cache",
     "doctor": "bun scripts/doctor.ts",
