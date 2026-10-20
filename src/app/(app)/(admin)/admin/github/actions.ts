@@ -1,14 +1,43 @@
 "use server";
 
+import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { users } from "@/server/db/schema";
+import { isAdmin } from "@/server/services/admin-service";
 import {
   grantGitHubAccess,
   pendingCollaboratorEmail,
   revokeGitHubAccess,
 } from "@/server/services/github/github-service";
 
+/**
+ * Both actions below reach the admin GitHub token and can invite or remove a
+ * collaborator on the private repository, so each one authorizes its own caller.
+ *
+ * The `(admin)` layout is not the gate. A layout only guards page *rendering*,
+ * and a server action is invoked by POSTing its action id to any route, so the
+ * layout never runs for one. These action ids ship in a public client chunk.
+ *
+ * `auth()` is deliberately called without `protect`: the protected form
+ * redirects, and a redirect is the wrong answer for a caller that expects the
+ * `{ success, error }` shape both UI components already handle.
+ */
+const callerIsAdmin = async () => {
+  const session = await auth();
+  const email = session?.user?.email;
+  if (!email) {
+    return false;
+  }
+  return await isAdmin({ email });
+};
+
+const unauthorized = { success: false, error: "Unauthorized: Admin access required" } as const;
+
 export async function revokeGitHubAccessAction(userId: string) {
+  if (!(await callerIsAdmin())) {
+    return unauthorized;
+  }
+
   try {
     await revokeGitHubAccess(userId);
     return { success: true };
@@ -22,6 +51,10 @@ export async function revokeGitHubAccessAction(userId: string) {
 }
 
 export async function addCollaboratorAction(githubUsername: string) {
+  if (!(await callerIsAdmin())) {
+    return unauthorized;
+  }
+
   try {
     if (!githubUsername?.trim()) {
       return { success: false, error: "GitHub username is required" };
