@@ -139,14 +139,12 @@ export async function disconnectAccount(
       ?.delete(accounts)
       .where(and(eq(accounts.userId, session.user.id), eq(accounts.provider, provider)));
 
-    // Update the session directly
-    const { update } = await import("@/server/auth");
-    await update({
-      user: {
-        // Explicitly set accounts to simulate removal
-        accounts: (session.user.accounts ?? []).filter((account) => account.provider !== provider),
-      },
-    });
+    /*
+     * No session write. Linked accounts are read from the database on every
+     * session resolution (see the `session` callback in `auth.config.ts`), so
+     * the deletion above is already reflected on the next read. Pushing a list
+     * through `update()` is what let a client forge one (LAC-5034).
+     */
 
     revalidatePath(routes.settings.index);
     return {

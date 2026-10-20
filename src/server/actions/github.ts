@@ -3,7 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { routes } from "@/config/routes";
-import { auth, update as updateSession } from "@/server/auth";
+import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { accounts, users } from "@/server/db/schema";
 import {
@@ -13,50 +13,53 @@ import {
 } from "@/server/services/github/github-service";
 import { rbacService } from "@/server/services/rbac";
 
-interface GitHubConnectionData {
-  githubId: string;
-  githubUsername: string;
-  accessToken: string;
-}
-
 /**
- * Connects a GitHub account to the user's account.
- * This is called after successful GitHub OAuth flow.
+ * Records the GitHub account already linked to the signed-in user by OAuth and
+ * grants that account access to the repository.
+ *
+ * Takes no arguments on purpose. Every export of a `"use server"` module is a
+ * public HTTP endpoint, so an argument is attacker-controlled input, and the
+ * username this hands to `grantGitHubAccess()` becomes a collaborator on the
+ * private repo. It used to accept the username, the GitHub id and an access
+ * token from its caller and write all three through unverified, which let any
+ * authenticated user invite an arbitrary GitHub account (LAC-5034).
+ *
+ * Nothing is read off `session.user` beyond the id either: under the jwt
+ * strategy a client can put arbitrary values there via `update()`. The linked
+ * `account` row and the `user` row that the OAuth sign-in callback wrote are
+ * the only sources.
  */
-export async function connectGitHub(data?: GitHubConnectionData) {
+export async function connectGitHub() {
   try {
     const session = await auth();
     if (!session?.user?.id) {
       throw new Error("Not authenticated");
     }
 
-    // Get current user metadata
+    const userId = session.user.id;
+
     const user = await db?.query.users.findFirst({
-      where: eq(users.id, session.user.id),
+      where: eq(users.id, userId),
+      columns: { githubUsername: true, metadata: true },
+      with: {
+        accounts: {
+          columns: { provider: true, providerAccountId: true, access_token: true },
+        },
+      },
     });
 
     if (!user) {
       throw new Error("User not found");
     }
 
-    // If data is passed, use it; otherwise try to get GitHub account from session
-    let githubData = data;
+    const githubAccount = user.accounts.find((account) => account.provider === "github");
 
-    if (!githubData) {
-      // Look for GitHub account in session
-      const githubAccount = session.user.accounts?.find((account) => account.provider === "github");
+    if (!githubAccount) {
+      throw new Error("No GitHub account connected");
+    }
 
-      if (!githubAccount) {
-        throw new Error("No GitHub account connected");
-      }
-
-      // We already have a GitHub account connected via OAuth
-      // The username should already be in the session
-      githubData = {
-        githubId: githubAccount.providerAccountId,
-        githubUsername: session.user.githubUsername ?? "",
-        accessToken: "", // We don't have direct access to the token here
-      };
+    if (!user.githubUsername) {
+      throw new Error("No GitHub username on record. Reconnect GitHub to continue.");
     }
 
     // Parse existing metadata or create new object
@@ -68,30 +71,27 @@ export async function connectGitHub(data?: GitHubConnectionData) {
       providers: {
         ...currentMetadata.providers,
         github: {
-          id: githubData.githubId,
-          accessToken: githubData.accessToken,
+          id: githubAccount.providerAccountId,
+          accessToken: githubAccount.access_token ?? null,
         },
       },
     };
 
-    // Update user record with GitHub connection
     await db
       ?.update(users)
       .set({
-        githubUsername: githubData.githubUsername,
         metadata: JSON.stringify(newMetadata),
         updatedAt: new Date(),
       })
-      .where(eq(users.id, session.user.id));
+      .where(eq(users.id, userId));
 
-    // If we have a username, try to grant access to the repository
-    if (githubData.githubUsername) {
-      try {
-        await grantGitHubAccess({ githubUsername: githubData.githubUsername });
-      } catch (grantError) {
-        console.error("Error granting repository access:", grantError);
-        // Don't fail the connection if repo access fails
-      }
+    try {
+      // The verified path: confirms the username still exists on GitHub, grants
+      // repository access, and stores it.
+      await verifyAndStoreGitHubUsername(userId, user.githubUsername);
+    } catch (grantError) {
+      console.error("Error granting repository access:", grantError);
+      // Don't fail the connection if repo access fails
     }
 
     revalidatePath(routes.settings.index);
@@ -181,12 +181,12 @@ export async function disconnectGitHub() {
       })
       .where(eq(users.id, session.user.id));
 
-    // Update the session directly with null GitHub username
-    await updateSession({
-      user: {
-        githubUsername: null,
-      },
-    });
+    /*
+     * No session write here. `githubUsername` is read from the database on
+     * every session resolution (see the `session` callback in
+     * `auth.config.ts`), so the next read already shows it cleared. Pushing it
+     * through `update()` is what made the field client-writable (LAC-5034).
+     */
 
     revalidatePath(routes.settings.index);
     revalidatePath("/");
@@ -224,14 +224,8 @@ export async function verifyGitHubUsername(username: string) {
     const _success = await verifyAndStoreGitHubUsername(session.user.id, username);
     console.log("GitHub username verification successful");
 
-    // Update the session directly with the new GitHub username
-    // This creates a custom payload that will be passed to the session update
-    // without requiring a database query in the JWT callback
-    await updateSession({
-      user: {
-        githubUsername: username,
-      },
-    });
+    // The session callback re-reads `githubUsername` from the database, so the
+    // next session read picks this up without a client-supplied payload.
 
     revalidatePath(routes.settings.index);
     return { success: true, githubUsername: username };
@@ -281,12 +275,8 @@ export async function updateGitHubUsername(username: string) {
       // throw new Error("Failed to grant GitHub repository access. Please check the username.");
     }
 
-    // Update the session directly
-    await updateSession({
-      user: {
-        githubUsername: username,
-      },
-    });
+    // The session callback re-reads `githubUsername` from the database, so the
+    // next session read picks this up without a client-supplied payload.
 
     revalidatePath(routes.settings.index); // Or relevant path
 

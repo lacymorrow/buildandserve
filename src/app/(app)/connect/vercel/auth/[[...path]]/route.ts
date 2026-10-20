@@ -257,20 +257,13 @@ export async function GET(request: NextRequest, context: RouteContext) {
 
     console.log("Account data stored in database for user:", session.user.id);
 
-    // Try to update the session directly - this won't always work in a server route
-    // but can help in some cases by signaling the auth system that accounts have changed
-    try {
-      const { update } = await import("@/server/auth");
-      await update({
-        user: {
-          accounts: [{ provider: "vercel", providerAccountId: vercelUserId }],
-        },
-      });
-      console.log("Auth session updated with Vercel account");
-    } catch (error) {
-      console.warn("Could not update session directly:", error);
-      // This is non-fatal, the UI will handle updating via updateSession
-    }
+    /*
+     * No session write. Linked accounts are read from the database on every
+     * session resolution (see the `session` callback in `auth.config.ts`), so
+     * the row written above is already reflected on the next read. Pushing a
+     * list through `update()` is what let a client forge one (LAC-5034), and
+     * this one also replaced every other linked account with the Vercel one.
+     */
 
     // Redirect back using the dynamic path with success message and clear CSRF cookie
     const successResponse = NextResponse.redirect(

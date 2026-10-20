@@ -406,16 +406,16 @@ export const authOptions: NextAuthConfig = {
         }
       }
 
-      // Handle direct GitHub username updates passed from session update
-      // This is critical for UI updates when connecting or disconnecting GitHub
-      if (session?.user?.githubUsername !== undefined) {
-        token.githubUsername = session.user.githubUsername;
-      }
-
-      // Handle account updates directly from session
-      if (session?.user?.accounts) {
-        token.accounts = session.user.accounts;
-      }
+      /*
+       * `session` here is the raw body of a client `POST /api/auth/session`,
+       * so nothing in it is trustworthy. `githubUsername` and `accounts` used
+       * to be copied straight into the token from it, which let a user forge a
+       * linked GitHub account and an arbitrary username, and
+       * `connectGitHub()` then invited that username to the private repo
+       * (LAC-5034). Both fields are read back from the database in the
+       * `session` callback below instead; connecting or disconnecting GitHub
+       * still shows up on the next session read.
+       */
 
       // Handle Payload token updates in session
       if (session?.payloadToken && typeof session.payloadToken === "string") {
@@ -463,10 +463,7 @@ export const authOptions: NextAuthConfig = {
         session.user.metadata = token.metadata as string | null;
         session.user.isGuest = token.isGuest as boolean | undefined;
         session.user.isAdmin = token.isAdmin as boolean | undefined;
-        session.user.accounts = token.accounts as {
-          provider: string;
-          providerAccountId: string;
-        }[];
+        // `accounts` is deliberately not read off the token: see below.
         if (token.payloadToken && typeof token.payloadToken === "string" && !token.isGuest) {
           session.user.payloadToken = token.payloadToken;
         }
@@ -495,27 +492,36 @@ export const authOptions: NextAuthConfig = {
       }
 
       /*
-       * Linked accounts are read from the database, not from the session token,
-       * so that connecting or disconnecting a provider shows up on the next
-       * request. Keyed off `session.user.id` rather than the `user` argument:
-       * Auth.js only passes `user` under the database strategy, and a
+       * The GitHub username and the linked accounts are read from the
+       * database, not from the token, so that connecting or disconnecting a
+       * provider shows up on the next request and so that neither can be
+       * forged through the client-supplied `update()` payload (LAC-5034).
+       * Keyed off `session.user.id` rather than the `user` argument: Auth.js
+       * only passes `user` under the database strategy, and a
        * credentials-enabled deployment now runs on jwt (see
        * `resolveSessionStrategy`). Guests have no database row to look up.
        */
-      if (!session.user.accounts && session.user.id && !session.user.isGuest) {
-        // Fetch user accounts from database
+      if (session.user.id && !session.user.isGuest) {
         try {
           const userId = session.user.id;
-          const accounts = await db?.query.accounts.findMany({
-            where: (accounts, { eq }) => eq(accounts.userId, userId),
-            columns: {
-              provider: true,
-              providerAccountId: true,
+          const record = await db?.query.users.findFirst({
+            where: eq(users.id, userId),
+            columns: { githubUsername: true },
+            with: {
+              accounts: {
+                columns: {
+                  provider: true,
+                  providerAccountId: true,
+                },
+              },
             },
           });
 
-          if (accounts) {
-            session.user.accounts = accounts;
+          // No row (or no database at all) leaves whatever sign-in put on the
+          // token; there is no client-supplied value left to prefer.
+          if (record) {
+            session.user.githubUsername = record.githubUsername;
+            session.user.accounts = record.accounts;
           }
         } catch (error) {
           console.error("Error fetching user accounts:", error);
