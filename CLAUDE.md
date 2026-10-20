@@ -37,6 +37,14 @@ Tailwind v4 usage against Shipkit's design system (Button, Card, theme scale). I
 `warn`, not `error`, so it won't fail CI on its own. See [`docs/development/index.mdx`](./docs/development/index.mdx#design-system-lint-shadcnlint)
 for the rules and where the contracts live in `eslint.config.mjs`.
 
+**Biome warnings are ratcheted.** Every biome finding here is a warning, so `biome lint .` exits 0
+and used to accept new ones without limit (509 → 531 in a month). `bun run lint` now ends with
+`lint:ratchet`, which fails when any rule's count grows past `biome-baseline.json`. Counts may drop
+freely, never rise. **Lowered a count? Run `bun run lint:ratchet --write` and commit the baseline**
+with the change that earned it. Need a rule to grow? Prefer a `// biome-ignore lint/rule: <reason>`
+on the line; raising the baseline needs a reason in the PR body. See
+[`docs/development/ci-local-verify.mdx`](./docs/development/ci-local-verify.mdx#the-biome-warning-ratchet).
+
 ### Database Operations
 
 ```bash

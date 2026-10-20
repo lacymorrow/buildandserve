@@ -60,6 +60,45 @@ A status is bound to one commit, so **re-run it after every push.** An older gre
 
 If the run is killed partway through (session teardown, `Ctrl-C`, an OOM on a long build), an `EXIT` trap lands an `error` state saying so. A `pending` status that never resolves would be worse than a red one: it reads as "still running" forever, and waiting never fixes it. An `error` here means the run died, not that the code is bad. Re-run it.
 
+## The biome warning ratchet
+
+`biome lint .` reports ~530 findings on `main` and **zero** of them are errors, so it exits `0`. For a year that meant the `lint` gate accepted any number of new ones: the count went 509 to 531 in a month with nothing watching it. That is the "tolerated warnings become the new normal" failure mode, and the defect was never the warnings. It was that the number was free to grow.
+
+`bun run lint` now ends with `lint:ratchet`, which compares today's per-rule counts against the ones committed in `biome-baseline.json` and fails when a rule grows. Counts may drop freely. They may never rise.
+
+```bash
+bun run lint:ratchet           # the gate: compare against the baseline
+bun run lint:ratchet --write   # record today's counts as the new baseline
+```
+
+A regression names the rule, the delta, and the files **your branch touched** that hold it:
+
+```
+biome ratchet: FAIL. 1 rule(s) grew past the baseline (533 findings -> 535).
+
+  lint/suspicious/noExplicitAny: 286 -> 288 (+2)
+      2x src/lib/probe.ts  <- changed on this branch
+```
+
+That last line is the whole point. `286 -> 288` on its own is useless when 286 of them belong to someone else. Blame considers commits since `origin/main`, uncommitted edits, and untracked files, and falls back to the repo's busiest files only when your branch touched none of them.
+
+### If you lowered a count
+
+Run `bun run lint:ratchet --write` and commit `biome-baseline.json` with the change that earned it. A pass that is under the baseline says so and prints the command. Leave it un-recorded and the next branch gets to spend your cleanup on new warnings.
+
+### If a rule has to grow
+
+Raising the baseline is not the fix, and a baseline diff going the wrong way is the one thing a reviewer should stop on. Prefer a `// biome-ignore lint/rule: <reason>` on the line, which documents the exception where it lives. If a rule genuinely has to grow, say why in the PR body and run `--write`.
+
+### What it refuses to assume
+
+- **A truncated run is not an improvement.** Biome caps output at 20 diagnostics by default and drops the rest silently; the ticket that produced this gate was filed on an undercount. The script passes `--max-diagnostics=10000` and then checks `diagnosticsNotPrinted` is zero, because a truncated measurement would read as a repo-wide win and rewrite every count downward.
+- **A new rule is not pre-forgiven.** Anything absent from the baseline is compared against `0`, so a biome upgrade that adds a rule has to be recorded deliberately.
+- **A falling total is not a pass.** Comparison is per rule. Deleting 50 `any`s does not buy you one `<img>`.
+- **"Could not measure" is not a verdict.** A missing or unreadable baseline, or biome failing to emit JSON, exits `3` and says so in the first line. `verify.sh` renders it as a `FAIL` row, so read the log before hunting for a defect: exit `3` means the check never ran.
+
+It adds roughly 3 seconds to `bun run lint`, and it is deliberately not wired as its own `verify.sh` step. Living inside `lint` means it runs everywhere `lint` already runs, including the gated `lint` job in `ci.yml` if Actions minutes ever come back.
+
 ## What a green `local-verify` actually means
 
 The checks named in the PR comment passed on someone's machine, against that exact commit, with a clean tree. That is the whole claim.

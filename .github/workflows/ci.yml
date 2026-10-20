@@ -23,7 +23,7 @@
 #
 # Job summary:
 #   typecheck       — `bun run typecheck` (cheap, fast feedback)
-#   lint            — biome + eslint + prettier
+#   lint            — biome + the biome warning ratchet + eslint + prettier
 #   test-unit       — vitest unit suite (no DB)
 #   test-integration— vitest integration suite (real Postgres service)
 #   test-e2e        — Playwright against a production build (`next start`, real Postgres service)
