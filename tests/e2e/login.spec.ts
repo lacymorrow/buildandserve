@@ -6,9 +6,9 @@ test.describe("Login", () => {
     const response = await page.goto("/sign-in");
     expect(response?.status()).toBe(200);
 
-    // The email/password form only renders when credentials auth is
-    // enabled (requires PAYLOAD_SECRET or APP_SECRET); CI runs without
-    // it. Gate the form assertion like the other tests in this file.
+    // The form only renders when credentials auth is enabled (PAYLOAD_SECRET
+    // or APP_SECRET). hasCredentialsForm() skips only when the env says it
+    // is off, and throws when the env says on but the form is missing.
     const hasForm = await hasCredentialsForm(page);
     test.skip(
       !hasForm,
@@ -21,14 +21,11 @@ test.describe("Login", () => {
   });
 
   test("login with valid credentials redirects to dashboard", async ({ page }) => {
-    const hasForm = await hasCredentialsForm(page);
-    test.skip(
-      !hasForm,
-      "Credentials auth not enabled — set NEXT_PUBLIC_FEATURE_AUTH_CREDENTIALS_ENABLED"
-    );
-
+    // login() navigates to /sign-in itself and returns false only when the
+    // form is absent. A form that rejects the sign-in throws, so a broken
+    // login fails here instead of skipping.
     const loggedIn = await login(page, TEST_USER.email, TEST_USER.password);
-    expect(loggedIn).toBe(true);
+    test.skip(!loggedIn, "Credentials auth not enabled");
 
     await expect(page).toHaveURL(/\/(dashboard|app)/, { timeout: 15000 });
 
@@ -52,14 +49,8 @@ test.describe("Login", () => {
   });
 
   test("authenticated user can access dashboard", async ({ page, context }) => {
-    const hasForm = await hasCredentialsForm(page);
-    if (!hasForm) {
-      test.skip(true, "Credentials auth not enabled — cannot test authenticated access");
-      return;
-    }
-
     const loggedIn = await login(page, TEST_USER.email, TEST_USER.password);
-    test.skip(!loggedIn, "Login failed — cannot test authenticated access");
+    test.skip(!loggedIn, "Credentials auth not enabled");
 
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
