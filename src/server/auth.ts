@@ -11,6 +11,7 @@ import { logger } from "@/lib/logger";
 import { redirect, routeRedirect } from "@/lib/utils/redirect";
 import { authOptions } from "@/server/auth-js/auth.config";
 import { isGuestOnlyMode } from "@/server/auth-js/auth-providers-utils";
+import { resolveSessionStrategy } from "@/server/auth-js/session-strategy";
 import {
   betterAuthSignIn,
   betterAuthSignOut,
@@ -29,22 +30,26 @@ import type { UserRole } from "@/types/user";
  */
 
 /**
- * Using database session strategy with credentials provider requires special handling:
- * 1. The credentials provider must create a user in the database
- * 2. The user must be properly linked between Payload CMS and Shipkit
- * 3. The session must be created in the database
+ * The adapter and the session strategy are two separate decisions.
  *
- * This is handled in:
- * - auth.providers.ts: The credentials provider's authorize function
- * - auth-service.ts: The validateCredentials and ensureUserSynchronized methods
- * - auth.config.ts: The signIn callback
+ * The adapter is on whenever there is a database to write to, and it owns user
+ * records, linked accounts and magic link verification tokens.
  *
- * For guest users:
- * - JWT strategy is used since guest users don't persist in the database
- * - No adapter is used when in guest-only mode
+ * The strategy has to follow the providers, because Auth.js cannot create a
+ * database session for a credentials sign-in. `resolveSessionStrategy` holds
+ * that rule and the reasoning behind it.
+ *
+ * For guest users: no adapter at all, since guests never persist.
  */
 // Determine if we should use database adapter
-const shouldUseDatabaseAdapter = env.NEXT_PUBLIC_FEATURE_DATABASE_ENABLED && db && !isGuestOnlyMode;
+const shouldUseDatabaseAdapter = Boolean(
+  env.NEXT_PUBLIC_FEATURE_DATABASE_ENABLED && db && !isGuestOnlyMode
+);
+
+const sessionStrategy = resolveSessionStrategy({
+  useDatabaseAdapter: shouldUseDatabaseAdapter,
+  providers: authOptions.providers,
+});
 
 const {
   auth: nextAuthAuth,
@@ -57,10 +62,9 @@ const {
       ...authOptions,
       trustHost: true,
       secret: env.AUTH_SECRET ?? "supersecretshipkit",
-      // Override session strategy based on adapter usage
       session: {
         ...authOptions.session,
-        strategy: shouldUseDatabaseAdapter ? "database" : "jwt",
+        strategy: sessionStrategy,
       },
       // Use database adapter only when not in guest-only mode and database is available
       adapter: shouldUseDatabaseAdapter

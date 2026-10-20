@@ -494,13 +494,20 @@ export const authOptions: NextAuthConfig = {
         // Accounts will be fetched below
       }
 
-      // If token didn't have accounts and we have a user from database, fetch accounts
-      // Skip this for guest users as they don't have database entries
-      if (!session.user.accounts && user && !session.user.isGuest) {
+      /*
+       * Linked accounts are read from the database, not from the session token,
+       * so that connecting or disconnecting a provider shows up on the next
+       * request. Keyed off `session.user.id` rather than the `user` argument:
+       * Auth.js only passes `user` under the database strategy, and a
+       * credentials-enabled deployment now runs on jwt (see
+       * `resolveSessionStrategy`). Guests have no database row to look up.
+       */
+      if (!session.user.accounts && session.user.id && !session.user.isGuest) {
         // Fetch user accounts from database
         try {
+          const userId = session.user.id;
           const accounts = await db?.query.accounts.findMany({
-            where: (accounts, { eq }) => eq(accounts.userId, user.id),
+            where: (accounts, { eq }) => eq(accounts.userId, userId),
             columns: {
               provider: true,
               providerAccountId: true,

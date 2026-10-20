@@ -1102,6 +1102,11 @@
           "target": "~/src/server/auth.ts"
         },
         {
+          "path": "src/server/auth-js/session-strategy.ts",
+          "type": "registry:lib",
+          "target": "~/src/server/auth-js/session-strategy.ts"
+        },
+        {
           "path": "src/server/auth-js/auth.config.ts",
           "type": "registry:lib",
           "target": "~/src/server/auth-js/auth.config.ts"
@@ -1353,6 +1358,11 @@
           "path": "src/server/auth.ts",
           "type": "registry:lib",
           "target": "~/src/server/auth.ts"
+        },
+        {
+          "path": "src/server/auth-js/session-strategy.ts",
+          "type": "registry:lib",
+          "target": "~/src/server/auth-js/session-strategy.ts"
         }
       ],
       "envVars": {
