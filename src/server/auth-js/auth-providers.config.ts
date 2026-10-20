@@ -85,7 +85,7 @@ export const providers: NextAuthConfig["providers"] = [
               }
 
               // For database session strategy, we need to ensure the user exists in the database
-              // This is handled in validateCredentials via ensureUserSynchronized
+              // This is handled in validateCredentials via userService.ensureUserExists
 
               // Return the user object in the format expected by NextAuth
               return {

@@ -32,6 +32,14 @@ interface AuthOptions {
   email?: string;
 }
 
+/**
+ * The single response text for a password reset request, used for both the
+ * "account exists" and "account does not exist" branches. Keeping one constant
+ * is what guarantees the two are identical: a wording change on one branch
+ * alone would re-open the enumeration oracle (LAC-4776).
+ */
+const PASSWORD_RESET_SENT_MESSAGE = "Password reset email sent if account exists";
+
 // Constants for password hashing
 const SALT_LENGTH = 32;
 const KEY_LENGTH = 64;
@@ -572,23 +580,37 @@ export const AuthService = {
         },
       });
 
+      // Both branches below log at the same level and omit the address. A
+      // differential log line is an existence oracle for anyone with log access,
+      // and the address is unauthenticated, attacker-controlled input.
       if (existingUsers.docs.length === 0) {
-        logger.warn(`No user found with email: ${email}`);
+        logger.debug("Password reset requested for an address with no account");
         // Return success even when the email doesn't exist to prevent email enumeration
         return { ok: true };
       }
 
-      // Call Payload forgotPassword method
-      await payload.forgotPassword({
-        collection: "users",
-        data: {
-          email,
-        },
-      });
+      try {
+        // Call Payload forgotPassword method
+        await payload.forgotPassword({
+          collection: "users",
+          data: {
+            email,
+          },
+        });
 
-      logger.debug(`Password reset email sent to ${email}`);
+        logger.debug("Password reset email sent for an existing account");
+      } catch (sendError) {
+        // Only reachable once the account is known to exist, so reporting this
+        // to the caller states existence outright. Swallow it and let the
+        // server-side log carry the cause.
+        logger.error("Failed to send password reset email", sendError);
+      }
+
       return { ok: true };
     } catch (error) {
+      // Anything still reaching here is email-independent (no Payload client, or
+      // the lookup itself failed), so it reveals nothing about which accounts
+      // exist and stays a real error.
       logger.error("Error in forgotPassword:", error);
       throw error;
     }
@@ -659,60 +681,59 @@ export const AuthService = {
       }
 
       try {
-        // First check if the user exists
-        const existingUsers = await payload.find({
-          collection: "users",
-          where: {
-            email: {
-              equals: email,
-            },
-          },
-        });
-
-        if (existingUsers.docs.length === 0) {
-          logger.warn(`No user found with email: ${email}`);
-          // Throw a specific error instead of returning null
-          throw new Error(STATUS_CODES.CREDENTIALS.message);
-        }
-
-        // Attempt to login with Payload CMS
-        try {
-          const result = await payload.login({
+        // No existence pre-check here on purpose. `payload.login` already fails
+        // for an unknown email, and short-circuiting ahead of it skipped the
+        // password comparison entirely, which made "no such user" measurably
+        // faster to answer than "wrong password".
+        // `.catch` rather than a try/except block so the `collection: "users"`
+        // generic still infers; annotating the result widens it to every
+        // collection in the config.
+        const result = await payload
+          .login({
             collection: "users",
             data: {
               email,
               password,
             },
-          });
-
-          if (!result?.user) {
-            logger.warn(`Invalid password for user: ${email}`);
+          })
+          .catch((loginError: unknown) => {
+            // The caller only ever sees the generic message, which is what
+            // keeps this enumeration-safe. The real cause still has to reach
+            // the logs: otherwise a dead database, a Payload init failure and a
+            // genuinely wrong password are indistinguishable to whoever is on
+            // call.
+            logger.error("Credentials login failed", { email, error: loginError });
             throw new Error(STATUS_CODES.CREDENTIALS.message);
-          }
-
-          // Create a user object to return to NextAuth
-          const user = {
-            id: String(result.user.id),
-            name: result.user.email,
-            email: result.user.email,
-            emailVerified: null,
-            image: null,
-            payloadToken: result.token,
-          };
-
-          // Ensure the user exists in the Shipkit database
-          await userService.ensureUserExists({
-            id: user.id,
-            email: user.email,
-            name: user.name,
-            image: user.image,
           });
 
-          // logger.info("User authenticated successfully:", user.id);
-          return user;
-        } catch (_loginError) {
+        if (!result?.user) {
+          logger.warn("Invalid password supplied for an existing account");
           throw new Error(STATUS_CODES.CREDENTIALS.message);
         }
+
+        // Create a user object to return to NextAuth
+        const user = {
+          id: String(result.user.id),
+          name: result.user.email,
+          email: result.user.email,
+          emailVerified: null,
+          image: null,
+          payloadToken: result.token,
+        };
+
+        // Ensure the user exists in the Shipkit database. This runs after a
+        // successful authentication, so a failure here is an infrastructure
+        // fault, not a bad credential -- it falls through to AUTH_ERROR below
+        // rather than being reported as an invalid password.
+        await userService.ensureUserExists({
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          image: user.image,
+        });
+
+        // logger.info("User authenticated successfully:", user.id);
+        return user;
       } catch (error) {
         // Re-throw credential errors as-is, wrap unexpected errors
         if (error instanceof Error && error.message === STATUS_CODES.CREDENTIALS.message) {
@@ -862,7 +883,12 @@ export const AuthService = {
         return { ok: false, message: "User not found" };
       }
 
-      // Delete from Payload CMS
+      // Delete from Payload CMS first: that record holds the credentials, so it
+      // is the half that matters. A failure here has to be reported as a
+      // failure -- telling the user their account is gone while a signable-in
+      // Payload record survives is worse than telling them to retry. Leaving
+      // the Shipkit row in place also keeps the two stores consistent, so the
+      // retry can actually succeed.
       const payload = await getPayloadClient();
       if (payload) {
         try {
@@ -871,11 +897,14 @@ export const AuthService = {
             id: userId,
           });
         } catch (payloadError) {
-          logger.warn("Failed to delete user from Payload:", payloadError);
+          logger.error("Failed to delete user from Payload:", payloadError);
+          return { ok: false, message: "Failed to delete user account" };
         }
       }
 
-      // Delete from Shipkit database
+      // Delete from Shipkit database. If this throws, the outer catch reports
+      // ok:false, which is honest: the credentials are already revoked and only
+      // an orphaned Shipkit row is left behind.
       if (db) {
         await db.delete(users).where(eq(users.id, userId));
       }
@@ -957,7 +986,7 @@ export const AuthService = {
         // Return success even when user doesn't exist to prevent email enumeration
         return {
           ok: true,
-          message: "Password reset email sent if account exists",
+          message: PASSWORD_RESET_SENT_MESSAGE,
         };
       }
 
@@ -967,7 +996,9 @@ export const AuthService = {
         data: { email },
       });
 
-      return { ok: true, message: "Password reset email sent" };
+      // Byte-identical to the unknown-email branch above. `ok` already matched;
+      // a differing `message` was an existence oracle wherever it got surfaced.
+      return { ok: true, message: PASSWORD_RESET_SENT_MESSAGE };
     } catch (error) {
       logger.error("Error initiating password reset:", error);
       // Return generic message for security

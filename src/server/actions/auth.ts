@@ -9,8 +9,8 @@ import { isBetterAuthActive } from "@/lib/auth/auth-strategy";
 import { resend } from "@/lib/resend";
 import { forgotPasswordSchema, resetPasswordSchema, signInActionSchema } from "@/lib/schemas/auth";
 import type { ActionState } from "@/lib/utils/validated-action";
-import { AuthService } from "@/server/services/auth-service";
 import { betterAuthCredentials } from "@/server/better-auth/facade";
+import { AuthService } from "@/server/services/auth-service";
 import type { UserRole } from "@/types/user";
 
 export interface AuthOptions {
@@ -176,9 +176,13 @@ export const forgotPasswordAction = createServerAction()
       return { ok: true };
     } catch (error) {
       console.error("Error in forgotPasswordAction:", error);
+      // A fixed string, never `error.message`. This endpoint is
+      // unauthenticated and the value is rendered straight into a toast, so
+      // echoing the internal error handed implementation detail to anyone who
+      // could induce a failure (LAC-4776).
       return {
         ok: false,
-        error: error instanceof Error ? error.message : STATUS_CODES.AUTH_ERROR.message,
+        error: STATUS_CODES.AUTH_ERROR.message,
       };
     }
   });
@@ -195,9 +199,12 @@ export const resetPasswordAction = createServerAction()
       return { ok: true };
     } catch (error) {
       console.error("Error in resetPasswordAction:", error);
+      // Same rule as forgotPasswordAction: one fixed string for every cause.
+      // An expired token and a database fault are both reported as a bad link,
+      // which is the only distinction a caller is entitled to make.
       return {
         ok: false,
-        error: error instanceof Error ? error.message : STATUS_CODES.AUTH_ERROR.message,
+        error: STATUS_CODES.PASSWORD_RESET_ERROR.message,
       };
     }
   });
