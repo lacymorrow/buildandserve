@@ -16,7 +16,7 @@ Vercel reads most settings from `vercel.json` at the repo root, so a fresh impor
 | Setting          | Value                           | Source           |
 | ---------------- | ------------------------------- | ---------------- |
 | Framework preset | Next.js                         | Auto-detected    |
-| Build command    | `bun run build:vercel`          | `vercel.json`    |
+| Build command    | `bun run build`                 | `vercel.json`    |
 | Install command  | `bun install --frozen-lockfile` | `vercel.json`    |
 | Dev command      | `bun run dev`                   | `vercel.json`    |
 | Output directory | `.next` (default)               | Framework preset |
@@ -25,18 +25,18 @@ Don't override the build or install commands in the Vercel dashboard — dashboa
 
 `vercel.json` also configures serverless function limits for API routes (`memory: 512`, plus `excludeFiles` to keep bundles under Vercel's size cap) and per-path headers. Note the `functions` block only matches `src/app/(app)/api/**/*` — API routes added outside that path (e.g. `src/app/api/` or another route group) won't inherit these limits, so either keep API routes under `(app)/api/` or add a matching `functions` entry. If you add a heavy dependency to an API route and hit function size errors, extend `excludeFiles` there or `outputFileTracingExcludes` in `next.config.ts`.
 
-## `build:vercel` vs `build`
+## One build command
 
 ```bash
-bun run build          # node scripts/prebuild-content.mjs && next build --webpack
-bun run build:vercel   # same, with NODE_OPTIONS='--max-old-space-size=8192'
+bun run build      # bun run generate && NODE_OPTIONS='--max-old-space-size=6144' next build --turbopack
+bun run generate   # providers index, content manifests, docs images, fumadocs-mdx types
 ```
 
-Both run `scripts/prebuild-content.mjs` (generates content artifacts before the Next.js build) and both build with webpack (`--webpack` — Turbopack builds are disabled, see below). The only difference is that `build:vercel` raises the Node heap to 8GB. Shipkit's dependency graph (Payload CMS, Builder.io, MDX pipeline) can exceed the default heap during production builds, which surfaces as an OOM kill or a silent exit code 137 on Vercel.
+Vercel runs the same `build` your machine runs. There used to be a separate `build:vercel`, and the two drifted: the Vercel one skipped `sync-docs-images` and `fumadocs-mdx`, so the fumadocs generator only ever ran at install time on Vercel. A fumadocs version bump then killed three cold builds one second into "Creating an optimized production build" while the same tree built fine locally. One script cannot drift that way.
 
-Use `build:vercel` on Vercel (already the default via `vercel.json`). Use plain `build` locally unless you also hit OOM.
+`generate` is also the `postinstall` step, so a fresh clone can run `dev` or `typecheck` without a build first. The heap cap lives in the `build` script rather than a Vercel environment variable, which keeps it scoped to the build and visible in the repo — `NODE_OPTIONS` set as a project env var would also apply to every serverless function at runtime. Shipkit's dependency graph (Payload CMS, Builder.io, MDX pipeline) can exceed the default heap, which surfaces as an OOM kill or a silent exit code 137.
 
-**Why `--webpack`?** Next.js 16 defaults to Turbopack, which currently panics on parts of Shipkit's build. Both `dev` and `build` pin webpack explicitly. Don't remove the flag in a downstream without verifying a full production build.
+A drift test (`tests/unit/config/build-scripts.test.ts`) asserts that `vercel.json` points at `build`, that `build` calls `generate`, and that no second build script exists.
 
 ## Environment Variables
 
@@ -177,7 +177,7 @@ A Server Component that queries the database is being statically generated at bu
 
 ### Out of memory
 
-Build exits with code 137 or a heap allocation error. Ensure the build command is `bun run build:vercel` (8GB heap). If it still OOMs, trim `optimizePackageImports` additions and check for accidental large imports in Server Components.
+Build exits with code 137 or a heap allocation error. The `build` script already caps the heap at 6GB on an 8GB builder. If it still OOMs, trim `optimizePackageImports` additions and check for accidental large imports in Server Components.
 
 ### Serverless function size exceeded
 

@@ -300,7 +300,7 @@ const nextConfig: NextConfig = {
     /*
      * Reduce peak webpack memory during builds. Vercel's standard build
      * container has 8GB total; without this the build is SIGKILLed by the
-     * container OOM killer (see build:vercel heap cap in package.json).
+     * container OOM killer (see the build heap cap in package.json).
      */
     webpackMemoryOptimizations: true,
 

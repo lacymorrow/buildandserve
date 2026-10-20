@@ -59,8 +59,8 @@ bun run db:seed        # Seed database with test data
 ### Build & Deployment
 
 ```bash
-bun run build          # Build for production
-bun run build:vercel   # Build with increased memory (8GB heap)
+bun run build          # Build for production (same command Vercel runs)
+bun run generate       # Regenerate providers, content manifests, docs images, fumadocs types
 bun start              # Start production server
 bun run analyze        # Analyze bundle size
 ```
@@ -308,7 +308,7 @@ See `src/config/features-config.ts` for the complete flag detection logic.
 - **Linting failures** - Run `bun run lint:fix` to auto-fix issues
 - **Database connection** - Check `DATABASE_URL` and run `bun run db:push`
 - **Build failures** - Try `bun run clean` then `bun run build`
-- **Out of Memory (OOM) errors** - Use `bun run build:vercel` for larger builds
+- **Out of Memory (OOM) errors** - `bun run build` already caps the heap at 6GB; trim large Server Component imports
 
 ### Debug Commands
 

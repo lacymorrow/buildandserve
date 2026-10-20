@@ -10,7 +10,7 @@
       "destination": "https://ai-offline.vercel.app/:match*"
     }
   ],
-  "buildCommand": "bun run build:vercel",
+  "buildCommand": "bun run build",
   "devCommand": "bun run dev",
   "installCommand": "bun install --frozen-lockfile",
   "cleanUrls": true,

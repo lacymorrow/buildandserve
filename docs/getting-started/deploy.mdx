@@ -59,7 +59,7 @@ Run multiple Shipkit instances on different paths under one domain. See the [Mul
 
 - Preview deployments on every PR
 - `AUTH_URL` auto-set from `VERCEL_URL`
-- Use `bun run build:vercel` for 8GB heap (large projects)
+- `bun run build` is the build command on Vercel and locally; it caps the Node heap at 6GB
 
 ## Troubleshooting
 
@@ -67,5 +67,5 @@ Run multiple Shipkit instances on different paths under one domain. See the [Mul
 | ------------------- | ------------------------------------------------------- |
 | Build fails         | Check env vars are set, run `bun run typecheck` locally |
 | DB connection error | Verify `DATABASE_URL`, check IP allowlists              |
-| OOM during build    | Use `bun run build:vercel` (8GB heap)                   |
+| OOM during build    | Heap is already capped at 6GB in `build`; trim imports  |
 | Stale features      | Env vars are build-time — redeploy after changes        |
