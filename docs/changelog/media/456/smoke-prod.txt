@@ -1,0 +1,54 @@
+Captured 2026-10-20T20:18Z on PR #456 (LAC-5144). Raw, unedited.
+
+========================================================================
+1. Default run: resolves our real alias from the Vercel API. PASS.
+========================================================================
+$ bun run smoke:prod
+## Production smoke: https://shipkit-demo.vercel.app
+
+Resolved from: Vercel API (project "shipkit")
+Other production aliases: shipkit-lacymorrows-projects.vercel.app, shipkit-git-main-lacymorrows-projects.vercel.app
+
+| Route | Status | Result |
+|---|---|---|
+| `/` | 200 | pass |
+| `/nope-404-smoke` | 404 | pass |
+
+Result: PASS. Production serves every route checked.
+   exit: 
+
+========================================================================
+2. Pointed at the host LAC-5144 was filed against. FAIL, header surfaced.
+========================================================================
+$ bun run smoke:prod -- --url https://shipkit.vercel.app
+## Production smoke: https://shipkit.vercel.app
+
+Resolved from: --url
+
+| Route | Status | Result |
+|---|---|---|
+| `/` | 500 (want 200) `x-vercel-error: MIDDLEWARE_INVOCATION_FAILED` | **FAIL** |
+| `/nope-404-smoke` | 500 (want 404) `x-vercel-error: MIDDLEWARE_INVOCATION_FAILED` | **FAIL** |
+
+Result: FAIL. Production at https://shipkit.vercel.app is not serving correctly.
+An `x-vercel-error` means the platform failed before the app ran. Check the Vercel runtime logs for this deployment, not the build log.
+
+========================================================================
+3. The domain is not ours. This is the whole root cause.
+========================================================================
+$ vercel domains inspect shipkit.vercel.app
+Fetching Domain shipkit.vercel.app under lacymorrows-projects
+Error: You don't have access to the domain shipkit.vercel.app under lacymorrows-projects.
+> Run `vercel domains ls` to see your domains.
+
+$ curl -s -o /dev/null -w "%{http_code}" <each route>
+ROUTE              ours       theirs
+/                  200        500
+/forgot-password   200        500
+/sign-in           200        500
+/blog              200        500
+/pricing           200        500
+/nope-404-xyz      404        500
+
+$ curl -s https://shipkit-demo.vercel.app/ | grep -o "<title>[^<]*</title>"
+<title>Shipkit - Launch your app at light speed. | Launch your app at light speed.</title>

@@ -190,8 +190,10 @@ fi
 # not assume it does.
 echo
 echo "Not covered by this script (the gated CI jobs needed infra it does not stand up):"
-echo "integration tests (Postgres service), Playwright e2e, docs link check (Holocron build),"
-echo "deployed-URL smoke. A pass here is not evidence about any of those."
+echo "integration tests (Postgres service), Playwright e2e, docs link check (Holocron build)."
+echo "A pass here is not evidence about any of those."
+echo "It also says nothing about the live deployment: it runs before one exists."
+echo "Check production separately with \`bun run smoke:prod\`."
 echo
 # Infrastructure trouble outranks a pass and is reported separately from a
 # failure, because "some steps never ran" is not "the code is broken".

@@ -84,9 +84,33 @@ These gated jobs needed infrastructure the script does not stand up:
 | Integration tests      | needs a real Postgres service                     |
 | Playwright e2e         | needs a browser matrix against a production build |
 | Docs link check        | needs a Holocron build                            |
-| Deployment Check smoke | hits the deployed Vercel URL, not a local server  |
+| Deployment Check smoke | replaced by `bun run smoke:prod`, see below       |
 
-The last one leaves a real gap: **nothing currently checks the live deployment.** Do not read a green `local-verify` as evidence that production is up.
+Do not read a green `local-verify` as evidence that production is up. It runs before the deploy and says nothing about it. Checking production is a separate, deliberate step.
+
+## Checking production: `bun run smoke:prod`
+
+```bash
+bun run smoke:prod                                          # resolve the alias, probe / and a 404
+bun run smoke:prod -- / /pricing /blog /nope=404            # pick the routes
+bun run smoke:prod -- --url https://your-app.example.com    # probe a host directly
+```
+
+It prints a route table and exits `0` on a pass, `1` when a route is wrong, and `2` when it could not work out which URL to check. That third code matters: an unresolved URL is a config problem, not an outage, and reporting it as a failure would send you looking for a bug that is not there.
+
+It surfaces `x-vercel-error` on every response. A value there means the platform failed before any app code ran, so the answer is in the deployment's runtime logs rather than its build log. `MIDDLEWARE_INVOCATION_FAILED` on _every_ path is the signature of `src/proxy.ts` failing to initialise, usually a throw at module scope.
+
+### It resolves the URL rather than accepting a guess
+
+The URL comes from the first of these that works, and the run says which one it used:
+
+1. `--url <url>`, or `PRODUCTION_URL`.
+2. The Vercel API: the project id in `.vercel/project.json` (or `VERCEL_PROJECT_ID` plus `VERCEL_ORG_ID`), authenticated with `VERCEL_TOKEN` or your local `vercel login`. Of the project's production aliases it prefers a custom domain, then one someone assigned, and only then a `<project>-<team>.vercel.app` alias that Vercel generated.
+3. Nothing. It exits `2` and names the three ways to tell it.
+
+That last step is the point, and it is why there is no hardcoded hostname to fall back on. **The production alias of `lacymorrow/shipkit` is `shipkit-demo.vercel.app`, not `shipkit.vercel.app`.** `shipkit.vercel.app` belongs to an unrelated Vercel account and returns `500 MIDDLEWARE_INVOCATION_FAILED` on every route. LAC-5144 was a day spent debugging a stranger's middleware, filed with a root-cause analysis of our `src/proxy.ts` that was entirely fiction, because the hostname had been inferred from the project name and the real one was written down nowhere. A hostname you assumed is not evidence about a deployment you own.
+
+Downstream forks have a different alias, which is the other reason this is resolved and not hardcoded: a copied-in URL would quietly check the template's deployment instead of yours.
 
 ## Turning Actions back on
 
