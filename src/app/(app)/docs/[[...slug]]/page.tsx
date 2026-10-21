@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
-import { SuspenseFallback } from "@/components/primitives/suspense-fallback";
 import { isHolocronProvider } from "@/config/docs-provider";
 import { constructMetadata } from "@/config/metadata";
 import { siteConfig } from "@/config/site-config";
@@ -69,11 +67,13 @@ export default async function DocsPage({ params }: PageProps) {
   // SecretGenerator, callouts, ...) are injected here rather than at compile time.
   const MDXContent = page.data.body;
 
+  // No Suspense boundary here, and no loading.tsx beside this file. Both would
+  // stream the article into a `<div hidden>` behind a skeleton, which is what a
+  // crawler that does not run JS reads as a near-empty page. See
+  // tests/node/app/docs-renders-in-document-order.test.ts.
   return (
     <article className="docs-content">
-      <Suspense fallback={<SuspenseFallback />}>
-        <MDXContent components={getMDXComponents({})} />
-      </Suspense>
+      <MDXContent components={getMDXComponents({})} />
     </article>
   );
 }

@@ -332,11 +332,6 @@
           "target": "~/src/app/(app)/docs/[[...slug]]/page.tsx"
         },
         {
-          "path": "src/app/(app)/docs/[[...slug]]/loading.tsx",
-          "type": "registry:component",
-          "target": "~/src/app/(app)/docs/[[...slug]]/loading.tsx"
-        },
-        {
           "path": "src/app/(app)/docs/not-found.tsx",
           "type": "registry:component",
           "target": "~/src/app/(app)/docs/not-found.tsx"

@@ -1,6 +1,6 @@
 ---
 title: "Rebranding Guide"
-description: "This guide explains how to rebrand the Shipkit boilerplate to your own project name and branding."
+description: "Replace Shipkit branding with your own: run the automated rebrand script, or work through the manual checklist of names, domains, and config references."
 ---
 
 # Rebranding Guide

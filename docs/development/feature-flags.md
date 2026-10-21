@@ -1,6 +1,6 @@
 ---
 title: "Feature Flags"
-description: "How Shipkit's build-time feature detection works."
+description: "Shipkit detects features from environment variables, at build time for the UI and request time on the server. Covers mirroring, APP_SECRET, and the full flag list."
 ---
 
 # Feature Flags

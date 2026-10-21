@@ -1,6 +1,6 @@
 ---
 title: Supply chain
-description: How dependency upgrades and security advisories are handled, and who owns them.
+description: "How Shipkit ranks, triages and merges dependency upgrades and security advisories, who owns each step, and why a compromise is not the same as a vulnerability."
 ---
 
 # Supply chain

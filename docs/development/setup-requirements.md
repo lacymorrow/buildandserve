@@ -1,6 +1,6 @@
 ---
 title: "Setup Requirements"
-description: "Everything you need to get a Shipkit downstream project fully operational."
+description: "Everything a Shipkit downstream project needs to be fully operational: GitHub apps, AI assistants, CI, environment variables, package manager, and editor extensions."
 ---
 
 # Setup Requirements
