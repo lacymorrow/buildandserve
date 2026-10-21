@@ -1041,6 +1041,11 @@
           "target": "~/src/app/(app)/(authentication)/reset-password/_components/reset-password-form.tsx"
         },
         {
+          "path": "src/lib/utils/server-action-result.ts",
+          "type": "registry:lib",
+          "target": "~/src/lib/utils/server-action-result.ts"
+        },
+        {
           "path": "src/app/(app)/(authentication)/error/page.tsx",
           "type": "registry:page",
           "target": "~/src/app/(app)/(authentication)/error/page.tsx"

@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { routes } from "@/config/routes";
 import { resetPasswordSchema } from "@/lib/schemas/auth";
 import { getSchemaDefaults } from "@/lib/utils/get-schema-defaults";
+import { normalizeActionResult } from "@/lib/utils/server-action-result";
 import { resetPasswordAction } from "@/server/actions/auth";
 
 type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>;
@@ -42,40 +43,20 @@ export function ResetPasswordForm({ token }: { token?: string }) {
     }
 
     try {
-      const result = await resetPasswordAction(values);
+      // The action is a zsa action, so this resolves to a [data, error] tuple.
+      // Normalizing keeps every shape, including `[{ok:false}, null]`, on a
+      // branch the user can see (LAC-5169).
+      const outcome = normalizeActionResult(await resetPasswordAction(values));
 
-      // Handle different result types
-      if (Array.isArray(result)) {
-        // If result is a tuple [data, error], check the first element
-        const [data, error] = result;
-        if (error) {
-          toast.error("Error resetting password", {
-            description: error.message || "The password reset link is invalid or has expired.",
-          });
-        } else if (
-          data &&
-          typeof data === "object" &&
-          "ok" in data &&
-          (data as { ok: boolean }).ok
-        ) {
-          toast.success("Password reset successful", {
-            description: "You can now sign in with your new password.",
-          });
-          router.push(routes.auth.signIn);
-        }
-      } else if (result && typeof result === "object" && "ok" in result) {
-        // If result is a direct object with ok property
-        const typedResult = result as { ok: boolean; error?: string };
-        if (typedResult.ok) {
-          toast.success("Password reset successful", {
-            description: "You can now sign in with your new password.",
-          });
-          router.push(routes.auth.signIn);
-        } else {
-          toast.error("Error resetting password", {
-            description: typedResult.error ?? "The password reset link is invalid or has expired.",
-          });
-        }
+      if (outcome.ok) {
+        toast.success("Password reset successful", {
+          description: "You can now sign in with your new password.",
+        });
+        router.push(routes.auth.signIn);
+      } else {
+        toast.error("Error resetting password", {
+          description: outcome.error ?? "The password reset link is invalid or has expired.",
+        });
       }
     } catch (_error) {
       toast.error("Error resetting password", {

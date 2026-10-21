@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { forgotPasswordSchema } from "@/lib/schemas/auth";
 import { getSchemaDefaults } from "@/lib/utils/get-schema-defaults";
+import { normalizeActionResult } from "@/lib/utils/server-action-result";
 import { forgotPasswordAction } from "@/server/actions/auth";
 
 type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
@@ -28,40 +29,20 @@ export function ForgotPasswordForm() {
 
   async function onSubmit(values: ForgotPasswordFormValues) {
     try {
-      const result = await forgotPasswordAction(values);
+      // The action is a zsa action, so this resolves to a [data, error] tuple.
+      // Normalizing keeps every shape, including `[{ok:false}, null]`, on a
+      // branch the user can see (LAC-5169).
+      const outcome = normalizeActionResult(await forgotPasswordAction(values));
 
-      // Handle different result types
-      if (Array.isArray(result)) {
-        // If result is a tuple [data, error], check the first element
-        const [data, error] = result;
-        if (error) {
-          toast.error("Error sending password reset email", {
-            description: error.message || "Please try again.",
-          });
-        } else if (
-          data &&
-          typeof data === "object" &&
-          "ok" in data &&
-          (data as { ok: boolean }).ok
-        ) {
-          toast.success("Email sent", {
-            description: "Please check your email for a link to reset your password.",
-          });
-          form.reset();
-        }
-      } else if (result && typeof result === "object" && "ok" in result) {
-        // If result is a direct object with ok property
-        const typedResult = result as { ok: boolean; error?: string };
-        if (typedResult.ok) {
-          toast.success("Email sent", {
-            description: "Please check your email for a link to reset your password.",
-          });
-          form.reset();
-        } else {
-          toast.error("Error sending password reset email", {
-            description: typedResult.error ?? "Please try again.",
-          });
-        }
+      if (outcome.ok) {
+        toast.success("Email sent", {
+          description: "Please check your email for a link to reset your password.",
+        });
+        form.reset();
+      } else {
+        toast.error("Error sending password reset email", {
+          description: outcome.error ?? "Please try again.",
+        });
       }
     } catch (_error) {
       toast.error("Error sending password reset email", {

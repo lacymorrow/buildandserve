@@ -11,6 +11,7 @@
       "!**/.next",
       "!**/.vercel",
       "!**/.claude",
+      "!**/dist",
       "!**/public/workers",
       "!**/public/**/*.js",
       "!**/public/**/*.mjs",
