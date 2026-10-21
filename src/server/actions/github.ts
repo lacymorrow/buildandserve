@@ -6,6 +6,7 @@ import { routes } from "@/config/routes";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { accounts, users } from "@/server/db/schema";
+import { assertFeatureEnabled } from "@/server/feature-guard";
 import {
   grantGitHubAccess,
   revokeGitHubAccess,
@@ -30,6 +31,10 @@ import { rbacService } from "@/server/services/rbac";
  * the only sources.
  */
 export async function connectGitHub() {
+  // Before the try, and before the session read: `DISABLE_GITHUB_API` hid the
+  // connect button and left this endpoint granting repo collaborators.
+  assertFeatureEnabled("GITHUB_API");
+
   try {
     const session = await auth();
     if (!session?.user?.id) {
@@ -110,6 +115,15 @@ export async function connectGitHub() {
  * Includes safeguards to prevent removing access for owners and critical users.
  */
 export async function disconnectGitHub() {
+  /*
+   * Deliberately unguarded. This is a teardown path, and a kill switch that
+   * strands a connected user with state they cannot clear is worse than the
+   * hole it closes: with `DISABLE_GITHUB_API` set, a guard here left the
+   * disconnect button toasting "Failed to disconnect" forever. The revoke call
+   * below is already best-effort, so the local cleanup still completes when the
+   * GitHub API is unreachable. Same reasoning as `signOut` and
+   * `disconnectAccount`; see `docs/development/feature-flags.md`.
+   */
   try {
     const session = await auth();
     if (!session?.user?.id) {
@@ -205,6 +219,8 @@ export async function disconnectGitHub() {
  * Verifies a GitHub username exists and stores it for the user
  */
 export async function verifyGitHubUsername(username: string) {
+  assertFeatureEnabled("GITHUB_API");
+
   try {
     console.log("Starting GitHub username verification for:", username);
     const session = await auth();
@@ -242,6 +258,10 @@ export async function verifyGitHubUsername(username: string) {
  * Manually updates the GitHub username for the currently authenticated user.
  */
 export async function updateGitHubUsername(username: string) {
+  // A plain column write, but the column only means anything to the repo-access
+  // integration, so with the integration off the write is inert.
+  assertFeatureEnabled("GITHUB_API");
+
   try {
     const session = await auth();
     if (!session?.user?.id) {

@@ -140,6 +140,7 @@ const table = {
     label: "Magic link login (Resend)",
     env: ["RESEND_API_KEY", "RESEND_FROM_EMAIL"],
     disable: "DISABLE_AUTH_RESEND",
+    requires: ["RESEND"],
     docs: "https://resend.com/api-keys",
   },
   AUTH_BITBUCKET: {
@@ -216,6 +217,19 @@ const table = {
   },
 
   // External services
+  /*
+   * Transactional email. AUTH_RESEND already required the key, but there was no
+   * row covering the contact form, the newsletter audience or the feedback
+   * mail, so an operator had no way to stop those while leaving the key in
+   * place. AUTH_RESEND now requires this one, which makes DISABLE_RESEND turn
+   * magic links off with everything else.
+   */
+  RESEND: {
+    label: "Transactional email (Resend)",
+    env: ["RESEND_API_KEY"],
+    disable: "DISABLE_RESEND",
+    docs: "https://resend.com/api-keys",
+  },
   GITHUB_API: {
     label: "GitHub API",
     env: ["GITHUB_ACCESS_TOKEN"],

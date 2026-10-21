@@ -6,6 +6,7 @@ import { routes } from "@/config/routes";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { accounts, users } from "@/server/db/schema";
+import { FEATURE_DISABLED_MESSAGE, withFeature } from "@/server/feature-guard";
 
 interface ProfileData {
   name: string;
@@ -164,42 +165,46 @@ export async function disconnectAccount(
  * Records that a user attempted to connect their Vercel account
  * This allows the onboarding flow to continue even if the actual connection fails
  */
-export async function markVercelConnectionAttempt() {
-  try {
-    const session = await auth();
+export const markVercelConnectionAttempt = withFeature(
+  "VERCEL_INTEGRATION",
+  () => ({ success: false, error: FEATURE_DISABLED_MESSAGE }),
+  async () => {
+    try {
+      const session = await auth();
 
-    if (!session?.user?.id) {
+      if (!session?.user?.id) {
+        return {
+          success: false,
+          error: "You must be logged in to perform this action",
+        };
+      }
+
+      // Update the database to record the connection attempt
+      if (!db) {
+        return {
+          success: false,
+          error: "Database not available",
+        };
+      }
+
+      await db
+        .update(users)
+        .set({
+          vercelConnectionAttemptedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, session.user.id));
+
+      return {
+        success: true,
+        message: "Vercel connection attempt recorded",
+      };
+    } catch (error) {
+      console.error("Error marking Vercel connection attempt:", error);
       return {
         success: false,
-        error: "You must be logged in to perform this action",
+        error: "Failed to record connection attempt",
       };
     }
-
-    // Update the database to record the connection attempt
-    if (!db) {
-      return {
-        success: false,
-        error: "Database not available",
-      };
-    }
-
-    await db
-      .update(users)
-      .set({
-        vercelConnectionAttemptedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, session.user.id));
-
-    return {
-      success: true,
-      message: "Vercel connection attempt recorded",
-    };
-  } catch (error) {
-    console.error("Error marking Vercel connection attempt:", error);
-    return {
-      success: false,
-      error: "Failed to record connection attempt",
-    };
   }
-}
+);

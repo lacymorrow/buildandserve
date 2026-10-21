@@ -29,12 +29,17 @@
 
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import type { FeatureKey } from "@/config/features-config";
 import { rateLimits } from "@/config/rate-limits";
 import { routes } from "@/config/routes";
-import { env } from "@/env";
 import { logger } from "@/lib/logger";
 import { db } from "@/server/db";
 import { payments, users } from "@/server/db/schema";
+import {
+  assertFeatureEnabled,
+  FEATURE_DISABLED_MESSAGE,
+  withFeature,
+} from "@/server/feature-guard";
 import { getSession, requireAdmin } from "@/server/lib/auth";
 import { getProvider } from "@/server/providers";
 import { PaymentService } from "@/server/services/payment-service";
@@ -78,12 +83,21 @@ async function findOrCreateUser(email: string) {
  * @returns Success status and optional error message
  *
  * @remarks
- * This is typically called from webhook handlers after payment verification.
  * It handles user account creation if needed and grants appropriate access.
  *
- * @security No authentication required as this is called from webhooks
+ * @security Reachable without a session. The docblock used to claim this was
+ * webhook-only, but the sole caller is a client component
+ * (`lemonsqueezy-buy-button.tsx`), so "called from webhooks" was never a reason
+ * to skip an auth check here.
  * @security Payment data must be verified before calling this action
  */
+/** Payment provider id to the table row that configures it. */
+const PROVIDER_FEATURES = {
+  lemonsqueezy: "LEMONSQUEEZY",
+  polar: "POLAR",
+  stripe: "STRIPE",
+} as const satisfies Record<string, FeatureKey>;
+
 export async function createLemonSqueezyPayment(data: {
   orderId: string;
   orderIdentifier: string;
@@ -97,11 +111,10 @@ export async function createLemonSqueezyPayment(data: {
   total: number;
   productName: string;
 }) {
-  // Check if the LemonSqueezy feature is enabled
-  if (!env.NEXT_PUBLIC_FEATURE_LEMONSQUEEZY_ENABLED) {
-    logger.error("LemonSqueezy feature is disabled. Cannot create payment.");
-    throw new Error("LemonSqueezy payments are not enabled.");
-  }
+  // Was a read of `env.NEXT_PUBLIC_FEATURE_LEMONSQUEEZY_ENABLED`, the only
+  // feature check in this directory. The guard answers from the live
+  // environment instead, so `DISABLE_LEMONSQUEEZY` lands without a rebuild.
+  assertFeatureEnabled("LEMONSQUEEZY");
 
   const requestId = crypto.randomUUID();
   const startTime = Date.now();
@@ -220,53 +233,60 @@ export async function createLemonSqueezyPayment(data: {
 /**
  * Server action to generate a Polar checkout URL
  */
-export async function createPolarCheckoutUrl(
-  productId: string,
-  metadata?: {
-    userId?: string;
-    userEmail?: string;
-    userName?: string;
-    [key: string]: any;
-  }
-): Promise<{ success: boolean; url?: string; message?: string }> {
-  try {
-    const session = await getSession();
-    if (!session?.user?.id) throw new Error("User not authenticated");
+export const createPolarCheckoutUrl = withFeature(
+  "POLAR",
+  (): { success: boolean; url?: string; message?: string } => ({
+    success: false,
+    message: FEATURE_DISABLED_MESSAGE,
+  }),
+  async (
+    productId: string,
+    metadata?: {
+      userId?: string;
+      userEmail?: string;
+      userName?: string;
+      [key: string]: any;
+    }
+  ): Promise<{ success: boolean; url?: string; message?: string }> => {
+    try {
+      const session = await getSession();
+      if (!session?.user?.id) throw new Error("User not authenticated");
 
-    const { createCheckoutUrl } = await import("@/lib/polar");
+      const { createCheckoutUrl } = await import("@/lib/polar");
 
-    // Extract user details and handle null values
-    const email = session.user.email ?? undefined;
-    const name = session.user.name ?? undefined;
+      // Extract user details and handle null values
+      const email = session.user.email ?? undefined;
+      const name = session.user.name ?? undefined;
 
-    const url = await createCheckoutUrl({
-      productId,
-      email,
-      userId: session.user.id,
-      metadata: {
+      const url = await createCheckoutUrl({
+        productId,
+        email,
         userId: session.user.id,
-        userEmail: email,
-        userName: name,
-        ...metadata,
-      },
-    });
+        metadata: {
+          userId: session.user.id,
+          userEmail: email,
+          userName: name,
+          ...metadata,
+        },
+      });
 
-    if (!url) {
+      if (!url) {
+        return {
+          success: false,
+          message: "Failed to generate checkout URL",
+        };
+      }
+
+      return { success: true, url };
+    } catch (error) {
+      console.error("Error creating Polar checkout URL:", error);
       return {
         success: false,
         message: "Failed to generate checkout URL",
       };
     }
-
-    return { success: true, url };
-  } catch (error) {
-    console.error("Error creating Polar checkout URL:", error);
-    return {
-      success: false,
-      message: "Failed to generate checkout URL",
-    };
   }
-}
+);
 
 /**
  * Server action to import payments from a specific provider or all providers
@@ -486,23 +506,32 @@ export async function refreshAllPayments(): Promise<{
   }
 }
 
-export async function createPayment(_data: {
-  provider: "stripe" | "lemonsqueezy" | "polar";
-  email?: string;
-  productId?: string;
-  variantId?: string;
-  productName?: string;
-  amount?: number;
-}): Promise<{ success: boolean; error?: string; url?: string }> {
-  try {
-    const _session = await getSession();
-    // TODO: Implement the rest of the function
-    return { success: false, error: "Not implemented" };
-  } catch (error) {
-    console.error("Error creating payment:", error);
-    throw new Error("Failed to create payment");
+export const createPayment = withFeature(
+  // Guarded even though the body is still a stub, so whoever fills it in
+  // inherits the refusal instead of having to remember it.
+  (data: { provider: "stripe" | "lemonsqueezy" | "polar" }) => PROVIDER_FEATURES[data.provider],
+  (): { success: boolean; error?: string; url?: string } => ({
+    success: false,
+    error: FEATURE_DISABLED_MESSAGE,
+  }),
+  async (_data: {
+    provider: "stripe" | "lemonsqueezy" | "polar";
+    email?: string;
+    productId?: string;
+    variantId?: string;
+    productName?: string;
+    amount?: number;
+  }): Promise<{ success: boolean; error?: string; url?: string }> => {
+    try {
+      const _session = await getSession();
+      // TODO: Implement the rest of the function
+      return { success: false, error: "Not implemented" };
+    } catch (error) {
+      console.error("Error creating payment:", error);
+      throw new Error("Failed to create payment");
+    }
   }
-}
+);
 
 export async function importPaymentsFromAllProviders() {
   try {

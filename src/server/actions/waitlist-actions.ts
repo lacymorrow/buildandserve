@@ -2,6 +2,7 @@
 
 import { env } from "@/env";
 import { resend } from "@/lib/resend";
+import { isFeatureEnabled } from "@/server/feature-guard";
 import { addWaitlistEntry, isEmailOnWaitlist } from "@/server/services/waitlist-service";
 
 export interface WaitlistFormData {
@@ -44,8 +45,9 @@ export const addToWaitlist = async (formData: WaitlistFormData) => {
       console.warn("Database not available, waitlist entry not saved to database");
     }
 
-    // Add to Resend audience if configured
-    if (env.RESEND_AUDIENCE_ID && resend) {
+    // Add to Resend audience if configured. The feature check is what makes
+    // DISABLE_RESEND stop the call while the entry above still gets recorded.
+    if (env.RESEND_AUDIENCE_ID && resend && isFeatureEnabled("RESEND")) {
       try {
         await resend.contacts.create({
           email: formData.email,
@@ -60,8 +62,9 @@ export const addToWaitlist = async (formData: WaitlistFormData) => {
       }
     }
 
-    // Send welcome email if configured
-    if ((env.RESEND_API_KEY || env.RESEND_API_KEY) && resend) {
+    // Send welcome email if configured. Same best-effort treatment: a disabled
+    // feature skips the send and leaves the signup intact.
+    if (env.RESEND_API_KEY && resend && isFeatureEnabled("RESEND")) {
       try {
         await resend.emails.send({
           from: env.RESEND_FROM_EMAIL ?? "Shipkit <noreply@shipkit.io>",

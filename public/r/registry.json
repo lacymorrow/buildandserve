@@ -266,6 +266,19 @@
       "registryDependencies": []
     },
     {
+      "name": "feature-guard",
+      "type": "registry:lib",
+      "title": "Feature Guard",
+      "description": "Refuses a server action when its feature is disabled, evaluated from the live environment.",
+      "registryDependencies": ["@shipkit/features-config"],
+      "files": [
+        {
+          "path": "src/server/feature-guard.ts",
+          "type": "registry:lib"
+        }
+      ]
+    },
+    {
       "name": "faq",
       "type": "registry:block",
       "title": "FAQ",
@@ -973,7 +986,8 @@
         "@shipkit/routes-config",
         "@shipkit/features-config",
         "@shipkit/github-connect",
-        "@shipkit/better-auth"
+        "@shipkit/better-auth",
+        "@shipkit/feature-guard"
       ],
       "files": [
         {
@@ -1478,7 +1492,7 @@
         "@hookform/resolvers@5.9.1",
         "lucide-react@0.564.0"
       ],
-      "registryDependencies": ["@shipkit/cn", "@shipkit/routes-config"],
+      "registryDependencies": ["@shipkit/cn", "@shipkit/routes-config", "@shipkit/feature-guard"],
       "files": [
         {
           "path": "src/app/(app)/contact/page.tsx",
@@ -1513,7 +1527,12 @@
       "description": "Pre-launch waitlist with signup form, hero section, social proof, FAQ, database storage, and Resend email notifications.",
       "categories": ["shipkit", "waitlist"],
       "dependencies": ["zod@3.25.76", "lucide-react@0.564.0"],
-      "registryDependencies": ["@shipkit/cn", "@shipkit/routes-config", "@shipkit/features-config"],
+      "registryDependencies": [
+        "@shipkit/cn",
+        "@shipkit/routes-config",
+        "@shipkit/features-config",
+        "@shipkit/feature-guard"
+      ],
       "files": [
         {
           "path": "src/app/(app)/waitlist/page.tsx",
@@ -1768,7 +1787,8 @@
         "@shipkit/payments",
         "@shipkit/github-connect",
         "@shipkit/vercel-connect",
-        "@shipkit/better-auth"
+        "@shipkit/better-auth",
+        "@shipkit/feature-guard"
       ],
       "files": [
         {
@@ -1854,7 +1874,8 @@
         "@shipkit/cn",
         "@shipkit/routes-config",
         "@shipkit/storage",
-        "@shipkit/blog"
+        "@shipkit/blog",
+        "@shipkit/feature-guard"
       ],
       "files": [
         {
@@ -2332,7 +2353,7 @@
       "description": "Resend email integration with client setup, subscribe/audience actions, email service, and newsletter form component.",
       "categories": ["shipkit", "email"],
       "dependencies": ["resend@6.28.0", "zod@3.25.76"],
-      "registryDependencies": ["@shipkit/cn"],
+      "registryDependencies": ["@shipkit/cn", "@shipkit/feature-guard"],
       "files": [
         {
           "path": "src/lib/resend.ts",
@@ -2542,7 +2563,7 @@
       "description": "File storage with AWS S3 presigned uploads, file service, server actions, and upload components.",
       "categories": ["shipkit", "storage", "infrastructure"],
       "dependencies": ["@aws-sdk/client-s3@3.1131.0", "@aws-sdk/s3-request-presigner@3.1131.0"],
-      "registryDependencies": ["@shipkit/cn"],
+      "registryDependencies": ["@shipkit/cn", "@shipkit/feature-guard"],
       "files": [
         {
           "path": "src/server/services/s3.ts",
@@ -2650,7 +2671,8 @@
         "@shipkit/routes-config",
         "@shipkit/features-config",
         "@shipkit/auth",
-        "@shipkit/better-auth"
+        "@shipkit/better-auth",
+        "@shipkit/feature-guard"
       ],
       "files": [
         {
@@ -2838,7 +2860,8 @@
         "@shipkit/payments",
         "@shipkit/vercel-connect",
         "@shipkit/github-connect",
-        "@shipkit/better-auth"
+        "@shipkit/better-auth",
+        "@shipkit/feature-guard"
       ],
       "files": [
         {
@@ -3381,7 +3404,8 @@
         "@shipkit/routes-config",
         "@shipkit/features-config",
         "@shipkit/vercel-connect",
-        "@shipkit/better-auth"
+        "@shipkit/better-auth",
+        "@shipkit/feature-guard"
       ],
       "files": [
         {
@@ -3469,7 +3493,8 @@
         "@shipkit/routes-config",
         "@shipkit/features-config",
         "@shipkit/github-connect",
-        "@shipkit/better-auth"
+        "@shipkit/better-auth",
+        "@shipkit/feature-guard"
       ],
       "files": [
         {

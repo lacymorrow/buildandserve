@@ -6,6 +6,7 @@ import { cva } from "class-variance-authority";
 import { ChevronsUpDownIcon } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Icons } from "@/components/assets/icons";
 import { Divider } from "@/components/primitives/divider";
 import { Button } from "@/components/ui/button";
@@ -56,7 +57,22 @@ export function OAuthButtons({
   const [currentVariant, setCurrentVariant] = useState<"default" | "icons">(variant);
 
   const handleSignIn = async (providerId: string) => {
-    await signInWithOAuthAction({ providerId, options });
+    try {
+      await signInWithOAuthAction({ providerId, options });
+    } catch (error) {
+      /*
+       * The action throws when the provider's feature is off, and the button
+       * list is built at build time, so a provider disabled since then still
+       * renders one. Without this the throw is an unhandled rejection and the
+       * click does nothing visible. Same shape as `magic-link-form`, which
+       * calls this action and already catches; a redirecting sign-in navigates
+       * rather than rejecting, so it does not land here.
+       */
+      console.error("Sign-in failed:", error);
+      toast.error("Sign-in unavailable", {
+        description: "This sign-in method is not available right now.",
+      });
+    }
   };
 
   const toggleVariant = () => {

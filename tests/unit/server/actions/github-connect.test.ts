@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -43,11 +43,23 @@ import { connectGitHub } from "@/server/actions/github";
  * invites that account as a collaborator on the private repository.
  */
 describe("connectGitHub", () => {
+  const savedToken = process.env.GITHUB_ACCESS_TOKEN;
+
   beforeEach(() => {
     vi.resetAllMocks();
+    // `connectGitHub` refuses before anything else when GITHUB_API is off
+    // (LAC-5095), and a bare test environment has no token. These cases are
+    // about what the action does once it is allowed to run.
+    process.env.GITHUB_ACCESS_TOKEN = "gho_test";
+    delete process.env.DISABLE_GITHUB_API;
     mocks.auth.mockResolvedValue({ user: { id: "user-1" } });
     mocks.updateWhere.mockResolvedValue(undefined);
     mocks.verifyAndStoreGitHubUsername.mockResolvedValue(true);
+  });
+
+  afterEach(() => {
+    if (savedToken === undefined) delete process.env.GITHUB_ACCESS_TOKEN;
+    else process.env.GITHUB_ACCESS_TOKEN = savedToken;
   });
 
   it("grants access to the username on record, ignoring anything the caller sends", async () => {

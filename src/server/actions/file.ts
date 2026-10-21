@@ -4,12 +4,18 @@ import { revalidateTag } from "next/cache";
 import { logger } from "@/lib/logger";
 import { fileSchema } from "@/server/actions/schemas";
 import { auth } from "@/server/auth";
+import { assertFeatureEnabled } from "@/server/feature-guard";
 import { deleteFile, uploadFile } from "@/server/services/file";
 import { userService } from "@/server/services/user-service";
 
 export const uploadFileAction = async (
   formData: FormData
 ): Promise<{ fileName: string; fileId: number | undefined }> => {
+  // FILE_UPLOAD is on when either S3 or Vercel Blob is configured, so this
+  // refuses when there is no store to write to and when an operator has killed
+  // the one there is.
+  assertFeatureEnabled("FILE_UPLOAD");
+
   const session = await auth();
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
@@ -45,6 +51,8 @@ export async function deleteFileAction({
   fileId: number;
   fileName: string;
 }): Promise<void> {
+  assertFeatureEnabled("FILE_UPLOAD");
+
   const session = await auth();
   if (!session?.user?.id) {
     throw new Error("Unauthorized");

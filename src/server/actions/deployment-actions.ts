@@ -5,6 +5,7 @@ import { routes } from "@/config/routes";
 import { validateProjectName } from "@/lib/schemas/deployment";
 import { auth } from "@/server/auth";
 import type { Deployment } from "@/server/db/schema";
+import { FEATURE_DISABLED_MESSAGE, withFeature } from "@/server/feature-guard";
 import { type DeploymentResult, deploymentService } from "@/server/services/deployment-service";
 
 /**
@@ -21,96 +22,106 @@ import { type DeploymentResult, deploymentService } from "@/server/services/depl
  * Initiates a deployment process by creating a deployment record and
  * then calling the main deployment action.
  */
-export async function initiateDeployment(formData: FormData): Promise<DeploymentResult> {
-  const session = await auth();
-  if (!session?.user?.id) {
-    return {
-      success: false,
-      error: "Authentication required. Please log in to continue.",
-    };
-  }
-
-  const projectName = formData.get("projectName") as string;
-
-  // Validate project name
-  const validation = validateProjectName(projectName);
-  if (!validation.isValid) {
-    return { success: false, error: validation.error };
-  }
-
-  const sanitizedProjectName = projectName.trim();
-  const userId = session.user.id;
-
-  // Pre-check repository name availability
-  try {
-    const availability = await deploymentService.checkRepositoryNameAvailable(
-      userId,
-      sanitizedProjectName
-    );
-    if (availability.checked && !availability.available) {
+/*
+ * Only this action and `deployPrivateRepository` reach GitHub and Vercel. The
+ * four below are record CRUD on deployments that already exist, and guarding
+ * those would strand a user with a row they could neither cancel nor delete
+ * once the integration was switched off.
+ */
+export const initiateDeployment = withFeature(
+  "VERCEL_INTEGRATION",
+  (): DeploymentResult => ({ success: false, error: FEATURE_DISABLED_MESSAGE }),
+  async (formData: FormData): Promise<DeploymentResult> => {
+    const session = await auth();
+    if (!session?.user?.id) {
       return {
         success: false,
-        error: `A repository named "${sanitizedProjectName}" already exists on your GitHub account. Please choose a different project name.`,
+        error: "Authentication required. Please log in to continue.",
       };
     }
-  } catch (preCheckError) {
-    console.warn("Pre-check for repository name failed, continuing:", preCheckError);
-  }
 
-  try {
-    // Create deployment record
-    const newDeployment = await deploymentService.createDeployment(userId, {
-      projectName: sanitizedProjectName,
-      description: `Deployment of ${sanitizedProjectName}`,
-      status: "deploying",
-    });
+    const projectName = formData.get("projectName") as string;
 
-    revalidatePath(routes.app.deployments);
+    // Validate project name
+    const validation = validateProjectName(projectName);
+    if (!validation.isValid) {
+      return { success: false, error: validation.error };
+    }
 
-    // Trigger deployment in background
-    void (async () => {
-      try {
-        const result = await deploymentService.deployPrivateRepository({
-          templateRepo: deploymentService.getDefaultTemplateRepo(),
-          projectName: sanitizedProjectName,
-          description: `Deployment of ${sanitizedProjectName}`,
-          deploymentId: newDeployment.id,
-          userId,
-        });
-        if (!result.success) {
-          await deploymentService.updateDeployment(newDeployment.id, userId, {
-            status: "failed",
-            error: result.error ?? "Deployment failed",
-          });
-        }
-      } catch (error) {
-        console.error(`Deployment failed for ${sanitizedProjectName}:`, error);
-        try {
-          await deploymentService.updateDeployment(newDeployment.id, userId, {
-            status: "failed",
-            error: error instanceof Error ? error.message : "An unknown error occurred",
-          });
-        } catch (updateError) {
-          console.error("Failed to update deployment status:", updateError);
-        }
+    const sanitizedProjectName = projectName.trim();
+    const userId = session.user.id;
+
+    // Pre-check repository name availability
+    try {
+      const availability = await deploymentService.checkRepositoryNameAvailable(
+        userId,
+        sanitizedProjectName
+      );
+      if (availability.checked && !availability.available) {
+        return {
+          success: false,
+          error: `A repository named "${sanitizedProjectName}" already exists on your GitHub account. Please choose a different project name.`,
+        };
       }
-    })();
+    } catch (preCheckError) {
+      console.warn("Pre-check for repository name failed, continuing:", preCheckError);
+    }
 
-    return {
-      success: true,
-      message:
-        "Deployment started! Monitor progress below - you'll be notified when it completes or if any errors occur.",
-      deploymentId: newDeployment.id,
-      data: { githubRepo: undefined, vercelProject: undefined },
-    };
-  } catch (error) {
-    console.error(`Failed to create deployment record for ${sanitizedProjectName}:`, error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Failed to create deployment record",
-    };
+    try {
+      // Create deployment record
+      const newDeployment = await deploymentService.createDeployment(userId, {
+        projectName: sanitizedProjectName,
+        description: `Deployment of ${sanitizedProjectName}`,
+        status: "deploying",
+      });
+
+      revalidatePath(routes.app.deployments);
+
+      // Trigger deployment in background
+      void (async () => {
+        try {
+          const result = await deploymentService.deployPrivateRepository({
+            templateRepo: deploymentService.getDefaultTemplateRepo(),
+            projectName: sanitizedProjectName,
+            description: `Deployment of ${sanitizedProjectName}`,
+            deploymentId: newDeployment.id,
+            userId,
+          });
+          if (!result.success) {
+            await deploymentService.updateDeployment(newDeployment.id, userId, {
+              status: "failed",
+              error: result.error ?? "Deployment failed",
+            });
+          }
+        } catch (error) {
+          console.error(`Deployment failed for ${sanitizedProjectName}:`, error);
+          try {
+            await deploymentService.updateDeployment(newDeployment.id, userId, {
+              status: "failed",
+              error: error instanceof Error ? error.message : "An unknown error occurred",
+            });
+          } catch (updateError) {
+            console.error("Failed to update deployment status:", updateError);
+          }
+        }
+      })();
+
+      return {
+        success: true,
+        message:
+          "Deployment started! Monitor progress below - you'll be notified when it completes or if any errors occur.",
+        deploymentId: newDeployment.id,
+        data: { githubRepo: undefined, vercelProject: undefined },
+      };
+    } catch (error) {
+      console.error(`Failed to create deployment record for ${sanitizedProjectName}:`, error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Failed to create deployment record",
+      };
+    }
   }
-}
+);
 
 /**
  * Create a new deployment record

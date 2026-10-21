@@ -41,9 +41,25 @@ import { forgotPasswordAction, resetPasswordAction } from "@/server/actions/auth
 
 const SECRET = "Failed query: select id, email from db_user";
 
+/**
+ * Both actions now refuse up front when password login is off (LAC-5095).
+ * AUTH_CREDENTIALS requires Payload, which requires a database, so a bare test
+ * environment reads as disabled and every case below would refuse before
+ * reaching the error-shape assertion that is actually under test.
+ */
+const enablePasswordLogin = () => {
+  process.env.DATABASE_URL = "postgres://localhost:5432/test";
+  process.env.PAYLOAD_SECRET = "payload-secret";
+  process.env.BETTER_AUTH_SECRET = "better-auth-secret";
+  delete process.env.DISABLE_AUTH_CREDENTIALS;
+  delete process.env.DISABLE_BETTER_AUTH;
+  delete process.env.DISABLE_PAYLOAD;
+};
+
 describe("forgotPasswordAction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    enablePasswordLogin();
     mocks.isBetterAuthActive.mockReturnValue(false);
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -78,6 +94,7 @@ describe("forgotPasswordAction", () => {
 describe("resetPasswordAction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    enablePasswordLogin();
     mocks.isBetterAuthActive.mockReturnValue(false);
     vi.spyOn(console, "error").mockImplementation(() => {});
   });

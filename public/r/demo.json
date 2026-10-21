@@ -14,7 +14,8 @@
     "@shipkit/cn",
     "@shipkit/routes-config",
     "@shipkit/storage",
-    "@shipkit/blog"
+    "@shipkit/blog",
+    "@shipkit/feature-guard"
   ],
   "files": [
     {

@@ -49,7 +49,20 @@ export const SignInForm = () => {
         formData.append(SEARCH_PARAM_KEYS.nextUrl, nextUrl);
       }
 
-      await signInWithCredentialsAction(values);
+      const result = await signInWithCredentialsAction(values);
+
+      /*
+       * This action reports failure by returning, not throwing, so an unchecked
+       * call toasted "Signed in successfully" over a refused feature and over a
+       * wrong password. A redirecting sign-in navigates away before this runs,
+       * so a missing result is not a failure.
+       */
+      if (result && !result.ok) {
+        toast.error("Error", {
+          description: result.error ?? "Sign in failed. Please try again.",
+        });
+        return;
+      }
 
       toast.success("Success", {
         description: "Signed in successfully.",

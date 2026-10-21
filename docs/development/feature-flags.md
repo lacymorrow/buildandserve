@@ -38,6 +38,64 @@ if (buildTimeFeatures.PAYLOAD_ENABLED) {
 }
 ```
 
+### Server actions
+
+A flag that only hides the UI is not a kill switch. Every export of a `"use server"`
+module is a public HTTP endpoint, so hiding the form leaves the action callable by
+anyone who can POST a server action id. Guard the action as well, with
+`@/server/feature-guard`:
+
+```typescript
+import {
+  assertFeatureEnabled,
+  FEATURE_DISABLED_MESSAGE,
+  withFeature,
+} from "@/server/feature-guard";
+
+// Throws FeatureDisabledError. For an action that signals failure by throwing.
+export async function connectGitHub() {
+  assertFeatureEnabled("GITHUB_API");
+  // ...
+}
+
+// Returns the action's own error shape. For an action that returns one.
+export const submitContactForm = withFeature(
+  "RESEND",
+  () => ({ success: false, error: FEATURE_DISABLED_MESSAGE }),
+  async (formData: FormData) => {
+    // ...
+  }
+);
+```
+
+Three things to know about it:
+
+- The guard evaluates the feature table against the **live** `process.env`, not the
+  `NEXT_PUBLIC_FEATURE_*` flags. Those are inlined at build time, so a read keyed by a
+  variable is `undefined` at runtime. The practical upside is that `DISABLE_<FEATURE>`
+  takes effect on the next request rather than the next deploy.
+- It fails closed, and it refuses before the session read, so a disabled feature costs
+  a table walk and nothing else.
+- The refusal message names neither the feature nor the missing key. Some of these
+  endpoints are reachable without a session and the env shape is not theirs to know;
+  the feature key goes to the server log.
+
+Put the guard first, above the auth check. Leave teardown paths alone: signing out and
+disconnecting an account have to keep working after a feature is switched off, or a
+kill switch strands the user with state they cannot clear.
+
+Two traps worth knowing before you reach for a switch:
+
+- **Password login belongs to whichever auth strategy is active.** Under Auth.js the row
+  is `AUTH_CREDENTIALS`, so `DISABLE_AUTH_CREDENTIALS` is the switch. Under Better Auth it
+  is `BETTER_AUTH`, and `DISABLE_AUTH_CREDENTIALS` does nothing; use `DISABLE_BETTER_AUTH`.
+  Run `bun run doctor` to see which strategy is live.
+- **Resolve a feature key from caller input with no fallback.** `signInWithOAuthAction`
+  takes a `providerId` from the request. An earlier version mapped an unrecognised id to
+  the `AUTH` umbrella, which is on whenever any sign-in method is, so the guard was a
+  no-op for every id missing from the map. If you add a provider, add its row to
+  `PROVIDER_FEATURES`; an unmapped id is refused, not waved through.
+
 ## Env Var Mirroring
 
 Shipkit auto-mirrors server-side public keys to `NEXT_PUBLIC_` variants at build time. You can set:
@@ -78,7 +136,7 @@ If `APP_SECRET` is set, secrets like `PAYLOAD_SECRET` and `BETTER_AUTH_SECRET` a
 | `SUPABASE_AUTH_ENABLED`    | `SUPABASE_URL` + `SUPABASE_ANON_KEY`                                            | `DISABLE_SUPABASE_AUTH=true`    |
 | `AUTH_GUEST_ENABLED`       | `ENABLE_AUTH_GUEST=true`                                                        | —                               |
 | `AUTH_CREDENTIALS_ENABLED` | Payload enabled                                                                 | `DISABLE_AUTH_CREDENTIALS=true` |
-| `AUTH_RESEND_ENABLED`      | `RESEND_API_KEY` + `RESEND_FROM_EMAIL`                                          | `DISABLE_AUTH_RESEND=true`      |
+| `AUTH_RESEND_ENABLED`      | Resend enabled + `RESEND_FROM_EMAIL`                                            | `DISABLE_AUTH_RESEND=true`      |
 | `AUTH_GITHUB_ENABLED`      | `AUTH_GITHUB_ID` + `AUTH_GITHUB_SECRET`                                         | `DISABLE_AUTH_GITHUB=true`      |
 | `AUTH_GOOGLE_ENABLED`      | `AUTH_GOOGLE_ID` + `AUTH_GOOGLE_SECRET`                                         | `DISABLE_AUTH_GOOGLE=true`      |
 | `AUTH_DISCORD_ENABLED`     | `AUTH_DISCORD_ID` + `AUTH_DISCORD_SECRET`                                       | `DISABLE_AUTH_DISCORD=true`     |
@@ -129,6 +187,7 @@ If `APP_SECRET` is set, secrets like `PAYLOAD_SECRET` and `BETTER_AUTH_SECRET` a
 | `OPENAI_ENABLED`     | `OPENAI_API_KEY`      | `DISABLE_OPENAI=true`     |
 | `ANTHROPIC_ENABLED`  | `ANTHROPIC_API_KEY`   | `DISABLE_ANTHROPIC=true`  |
 | `GITHUB_API_ENABLED` | `GITHUB_ACCESS_TOKEN` | `DISABLE_GITHUB_API=true` |
+| `RESEND_ENABLED`     | `RESEND_API_KEY`      | `DISABLE_RESEND=true`     |
 
 ### Other
 
