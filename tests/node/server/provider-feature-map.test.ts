@@ -101,4 +101,16 @@ describe("every sign-in provider maps to a feature row", () => {
     const source = readSource("src/server/actions/auth.ts");
     expect(source).not.toMatch(/PROVIDER_FEATURES\[[^\]]+\]\s*\?\?/);
   });
+
+  /*
+   * Security review round 2 on PR #454. Deciding "mapped" by truthiness of the
+   * lookup resolved every `Object.prototype` name to an inherited value, so
+   * "toString" and friends skipped the refusal branch above and the function
+   * ones were handed to a guard that calls a function selector. An own-property
+   * check is the fix; this keeps a later edit from quietly dropping it.
+   */
+  it("decides mapped by own property, not by truthiness of the lookup", () => {
+    const source = readSource("src/server/actions/auth.ts");
+    expect(source).toMatch(/Object\.hasOwn\(PROVIDER_FEATURES, providerId\)/);
+  });
 });

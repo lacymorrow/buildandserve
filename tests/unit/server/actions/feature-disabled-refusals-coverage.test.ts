@@ -149,6 +149,7 @@ vi.mock("@/server/services/rate-limit-service", () => ({
   },
 }));
 
+import { STATUS_CODES } from "@/config/status-codes";
 import {
   forgotPasswordAction,
   resetPasswordAction,
@@ -167,7 +168,6 @@ import { addAudienceUser, sendFeedback } from "@/server/actions/resend-actions";
 import { markVercelConnectionAttempt } from "@/server/actions/settings";
 import { addContactToAudience } from "@/server/actions/subscribe";
 import { addToWaitlist } from "@/server/actions/waitlist-actions";
-import { STATUS_CODES } from "@/config/status-codes";
 import { FEATURE_DISABLED_MESSAGE } from "@/server/feature-guard";
 
 /** Enough environment that every feature under test reads as on by default. */
@@ -548,5 +548,69 @@ describe("teardown stays reachable with the feature off", () => {
     await expect(disconnectGitHub()).resolves.toEqual({ success: true });
     expect(mocks.dbDelete).toHaveBeenCalled();
     expect(mocks.auth).toHaveBeenCalled();
+  });
+});
+
+describe("an inherited property name is not a mapped provider id", () => {
+  const saved = { ...process.env };
+
+  beforeEach(() => {
+    Object.assign(process.env, BASE_ENV);
+    for (const key of KILL_SWITCHES) delete process.env[key];
+    mocks.isBetterAuthActive.mockReturnValue(false);
+  });
+
+  afterEach(() => {
+    process.env = { ...saved };
+    vi.clearAllMocks();
+  });
+
+  /*
+   * Security review on PR #454, round 2. `providerFeature` decided "mapped" by
+   * truthiness of `PROVIDER_FEATURES[providerId]`, and the map is a plain
+   * object literal, so every name on `Object.prototype` resolved to an
+   * inherited value and skipped the unmapped-id branch. None of them was a
+   * bypass, but the ones holding a function were handed to `assertFeatureEnabled`,
+   * whose selector support calls a function value: the caller chose which
+   * function ran, on a path reachable without a session. Measured against the
+   * old lookup: 8 of the 12 threw a raw `TypeError` and the other 4 refused
+   * under a junk feature key, logged as disabled rather than as unmapped.
+   *
+   * The list is read off the runtime rather than written out, so a future
+   * engine adding to `Object.prototype` is covered by the same cases.
+   */
+  const INHERITED_NAMES = Object.getOwnPropertyNames(Object.prototype);
+
+  it("reads a plausible list of inherited names", () => {
+    expect(INHERITED_NAMES.length).toBeGreaterThanOrEqual(8);
+    expect(INHERITED_NAMES).toContain("constructor");
+    expect(INHERITED_NAMES).toContain("toString");
+    expect(INHERITED_NAMES).toContain("__proto__");
+  });
+
+  it.each(INHERITED_NAMES)(
+    "refuses %s as the designed refusal, not a thrown engine error",
+    async (providerId) => {
+      await expect(signInWithOAuthAction({ providerId })).rejects.toThrow(FEATURE_DISABLED_MESSAGE);
+      expect(mocks.signInWithOAuth).not.toHaveBeenCalled();
+      expect(mocks.logger.warn).toHaveBeenCalledWith(
+        "Refused a sign-in for an unmapped provider id",
+        expect.objectContaining({ providerId: expect.any(String) })
+      );
+    }
+  );
+
+  /*
+   * The payment map has the same shape, and this is where it was checked rather
+   * than assumed. It already fails closed on all 12 names: its resolver hands
+   * the inherited value to `withFeature`, which never calls a selector that
+   * came out of a map, so each one lands on the refusal shape. Locked in so the
+   * two maps cannot diverge on this.
+   */
+  it.each(INHERITED_NAMES)("refuses createPayment with provider %s", async (provider) => {
+    await expect(
+      createPayment({ provider: provider as "stripe", email: "a@b.test" })
+    ).resolves.toMatchObject({ success: false, error: FEATURE_DISABLED_MESSAGE });
+    expect(mocks.auth).not.toHaveBeenCalled();
   });
 });

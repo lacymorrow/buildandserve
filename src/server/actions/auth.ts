@@ -76,7 +76,19 @@ const providerFeature = (providerId: string): FeatureKey => {
   // Password login is the one id whose row depends on the active strategy.
   if (providerId === "credentials") return passwordLoginFeature();
 
-  const feature = PROVIDER_FEATURES[providerId];
+  /*
+   * `Object.hasOwn`, not a truthiness test on the lookup. The map is a plain
+   * object literal, so a bare read resolves every name on `Object.prototype`
+   * ("toString", "constructor", "valueOf", ...) to an inherited value, and a
+   * truthy one skipped the refusal below. None of them was a bypass, but the
+   * ones holding a function reached `assertFeatureEnabled`, which calls a
+   * function selector: the caller picked which function ran on a path
+   * reachable without a session, and 8 of the 12 threw a raw `TypeError`
+   * instead of refusing. An own-property check is the whole fix.
+   */
+  const feature = Object.hasOwn(PROVIDER_FEATURES, providerId)
+    ? PROVIDER_FEATURES[providerId]
+    : undefined;
   if (!feature) {
     // Not "disabled", unmapped. Logged with the id sanitised, since it is
     // caller-controlled and the refusal log is otherwise free of request data.
