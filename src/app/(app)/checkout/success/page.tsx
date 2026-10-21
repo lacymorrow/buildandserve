@@ -142,32 +142,35 @@ export default async function CheckoutSuccessPage({
       }
     }
 
-    // Grant access if possible (works for both payment processors)
-    if (orderId && (session?.user?.id || customData.user_id)) {
+    // This page reports entitlement. It does not create it.
+    //
+    // It used to call `PaymentService.createPayment` with `orderId`, `status`,
+    // `userId` and the whole metadata blob taken from the query string, on a
+    // GET with no auth check. Visiting
+    // `/checkout/success?checkoutId=x` was enough for any signed-in user to
+    // write themselves a `completed` Polar row, and `getPolarPaymentStatus`
+    // and `getStripePaymentStatus` both answer `true` off exactly such a row
+    // before they ever call the provider. The Lemon Squeezy branch took
+    // `custom_data.user_id` from the URL, so it did not even need a session
+    // (LAC-5209).
+    //
+    // Rows come from the provider webhooks under `src/app/(app)/webhooks/`,
+    // which verify a signature first. So we read the user's real status here.
+    // A webhook is a separate request and can land after this redirect, which
+    // is why `accessGranted` false is a normal "still processing" state and
+    // not an error.
+    if (session?.user?.id) {
       try {
-        await PaymentService.createPayment({
-          userId: session?.user?.id ?? customData.user_id!,
-          orderId: orderId,
-          status: status,
-          amount: 0,
-          processor: paymentProcessor,
-          metadata: JSON.stringify({
-            searchParams,
-            customData,
-            paymentProcessor,
-            test_mode: searchParams.test_mode === "true",
-          }) as unknown as Record<string, unknown>,
-        });
-
-        accessGranted = true;
-        logger.info("Access granted successfully", {
+        accessGranted = await PaymentService.getUserPaymentStatus(session.user.id);
+        logger.info("Checked payment status on success page", {
           requestId,
           orderId,
-          userId: session?.user?.id ?? customData.user_id,
+          userId: session.user.id,
           paymentProcessor,
+          accessGranted,
         });
       } catch (error) {
-        logger.error("Error granting access", {
+        logger.error("Error checking payment status", {
           requestId,
           error: error instanceof Error ? error.message : String(error),
           stack: error instanceof Error ? error.stack : undefined,
@@ -208,8 +211,14 @@ export default async function CheckoutSuccessPage({
             <p className="text-muted-foreground">
               Your purchase was successful, we can&apos;t wait to see what you build.
             </p>
-            {accessGranted && (
-              <p className="mt-2 text-sm text-green-500">✓ Access granted successfully</p>
+            {session && accessGranted && (
+              <p className="mt-2 text-sm text-green-500">✓ Your access is live</p>
+            )}
+            {session && !accessGranted && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                We have your order. Access usually appears within a few seconds, so refresh if the
+                dashboard still looks locked.
+              </p>
             )}
           </div>
 

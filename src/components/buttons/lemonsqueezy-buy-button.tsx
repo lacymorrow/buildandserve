@@ -1,17 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useSession } from "@/lib/auth/use-session";
 import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { routes } from "@/config/routes";
 import { siteConfig } from "@/config/site-config";
+import { useSession } from "@/lib/auth/use-session";
 import { logger } from "@/lib/logger";
 import { cn } from "@/lib/utils";
-
-// Import server actions using the next dynamic import pattern
-import { createLemonSqueezyPayment } from "@/server/actions/payments";
 
 declare global {
   interface Window {
@@ -104,7 +101,7 @@ export const BuyButton = ({ className, ...props }: BuyButtonProps) => {
 
   // Memoize the event handler to prevent it from changing on every render
   const eventHandler = useCallback(
-    async (event: LemonSqueezyEvent) => {
+    (event: LemonSqueezyEvent) => {
       if (!event?.event?.startsWith("Checkout")) {
         return;
       }
@@ -137,65 +134,23 @@ export const BuyButton = ({ className, ...props }: BuyButtonProps) => {
           // Re-enable scrolling
           toggleBodyScroll(false);
 
-          try {
-            logger.info("Creating payment record", {
-              checkoutId,
-              orderId: orderData.id,
-              userId,
-            });
+          // The payment row is written by the Lemon Squeezy `order_created`
+          // webhook, which verifies the provider's HMAC signature first. This
+          // handler used to call a server action that wrote the row from the
+          // numbers in this event instead. Everything here arrives in the
+          // browser, so it is a claim about an order and not proof of one, and
+          // the action that trusted it was callable by anyone (LAC-5209).
+          //
+          // The webhook is a separate request from Lemon Squeezy and may land
+          // after this redirect, so the success page has to read as "we have
+          // your order" rather than "your access is live".
+          const successUrl = new URL(routes.checkoutSuccess, window.location.origin);
+          successUrl.searchParams.set("order_id", orderData.attributes.identifier);
+          successUrl.searchParams.set("email", orderData.attributes.user_email ?? "");
+          successUrl.searchParams.set("status", orderData.attributes.status);
 
-            // Call server action to create payment record
-            const result = await createLemonSqueezyPayment({
-              orderId: orderData.attributes.identifier, // Use identifier as primary orderId
-              orderIdentifier: orderData.attributes.identifier, // Keep for backward compatibility
-              userId,
-              userEmail: orderData.attributes.user_email ?? undefined,
-              customData: event.data.custom_data,
-              status: orderData.attributes.status,
-              total: orderData.attributes.total,
-              productName: orderData.attributes.first_order_item?.product_name || "Unknown Product",
-            });
-
-            logger.info("Payment record created successfully", {
-              checkoutId,
-              orderId: orderData.id,
-              userId,
-              result,
-            });
-
-            toast.success("Payment processed! Redirecting to dashboard...");
-            router.push(routes.app.dashboard);
-          } catch (error) {
-            logger.error("Error creating payment record", {
-              checkoutId,
-              orderId: orderData.id,
-              userId,
-              error: error instanceof Error ? error.message : String(error),
-              stack: error instanceof Error ? error.stack : undefined,
-            });
-
-            // Fallback to success page redirect if API fails
-            const successUrl = new URL(routes.checkoutSuccess, window.location.origin);
-
-            // Add order data to URL
-            successUrl.searchParams.set("order_id", orderData.attributes.identifier);
-            successUrl.searchParams.set("email", orderData.attributes.user_email ?? "");
-            successUrl.searchParams.set("status", orderData.attributes.status);
-
-            // Add custom data that was passed during checkout
-            if (userId) {
-              const customData = {
-                user_id: userId,
-                user_email: userEmail,
-              };
-              successUrl.searchParams.set("custom_data", JSON.stringify(customData));
-            }
-
-            toast.error(
-              "There was an issue processing your payment. Redirecting to order confirmation..."
-            );
-            router.push(successUrl.toString());
-          }
+          toast.success("Payment received! Setting up your account...");
+          router.push(successUrl.toString());
           break;
         }
         case "Checkout.Closed": {
@@ -215,7 +170,7 @@ export const BuyButton = ({ className, ...props }: BuyButtonProps) => {
 
       toggleBodyScroll(false); // Re-enable scrolling
     },
-    [checkoutId, userId, userEmail, router]
+    [checkoutId, userId, router]
   );
 
   useEffect(() => {

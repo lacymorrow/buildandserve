@@ -1,7 +1,7 @@
 {
   "generated": {
     "biome": "2.5.13",
-    "at": "2026-10-20"
+    "at": "2026-10-21"
   },
   "rules": {
     "deserialize": 1,
@@ -15,11 +15,11 @@
     "lint/performance/noAccumulatingSpread": 1,
     "lint/performance/noDynamicNamespaceImportAccess": 1,
     "lint/performance/noImgElement": 12,
-    "lint/style/noNonNullAssertion": 89,
+    "lint/style/noNonNullAssertion": 88,
     "lint/style/useConst": 20,
     "lint/suspicious/noConsole": 1,
     "lint/suspicious/noDocumentCookie": 5,
-    "lint/suspicious/noExplicitAny": 286,
+    "lint/suspicious/noExplicitAny": 285,
     "lint/suspicious/noTemplateCurlyInString": 1,
     "suppressions/incorrect": 1,
     "suppressions/unused": 34

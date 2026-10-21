@@ -159,11 +159,7 @@ import {
 import { initiateDeployment } from "@/server/actions/deployment-actions";
 import { deleteFileAction } from "@/server/actions/file";
 import { disconnectGitHub, updateGitHubUsername } from "@/server/actions/github";
-import {
-  createLemonSqueezyPayment,
-  createPayment,
-  createPolarCheckoutUrl,
-} from "@/server/actions/payments";
+import { createPayment, createPolarCheckoutUrl } from "@/server/actions/payments";
 import { addAudienceUser, sendFeedback } from "@/server/actions/resend-actions";
 import { markVercelConnectionAttempt } from "@/server/actions/settings";
 import { addContactToAudience } from "@/server/actions/subscribe";
@@ -313,22 +309,6 @@ const CASES: ReadonlyArray<GuardedCase> = [
     unwrap: zsaData,
     expect: { ok: false, error: STATUS_CODES.PASSWORD_RESET_ERROR.message },
     untouched: () => [mocks.resetPassword, mocks.betterAuthReset],
-  },
-  {
-    name: "payments.createLemonSqueezyPayment",
-    env: { DISABLE_LEMONSQUEEZY: "true" },
-    call: () =>
-      createLemonSqueezyPayment({
-        orderId: "ord_1",
-        userId: "user_1",
-        userEmail: "a@b.test",
-        customData: {},
-        status: "paid",
-        total: 9900,
-        productName: "Shipkit",
-      }),
-    expect: "throws",
-    untouched: () => [mocks.dbQuery, mocks.dbInsert],
   },
   {
     name: "payments.createPolarCheckoutUrl",
