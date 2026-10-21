@@ -3,10 +3,10 @@
 > **Executor instructions**: This is a _spike + execution_ plan. The first
 > half is investigation; the second half is implementation conditioned on
 > the spike's conclusion. If the spike concludes the refactor is no longer
-> needed, mark the original `REFACTOR_SERVER_ACTIONS_PLAN.md` archived and
-> close this plan REJECTED.
+> needed, retire `plans/server-actions-plan-2026-02.md` and close this plan
+> REJECTED.
 >
-> **Drift check (run first)**: `git log --oneline -10 -- REFACTOR_SERVER_ACTIONS_PLAN.md` and `git log --oneline --all --since="2026-01-01" --grep="server action"`
+> **Drift check (run first)**: `git log --oneline -10 --follow -- plans/server-actions-plan-2026-02.md` and `git log --oneline --all --since="2026-01-01" --grep="server action"`
 
 ## Status
 
@@ -20,7 +20,8 @@
 
 ## Why this matters
 
-`REFACTOR_SERVER_ACTIONS_PLAN.md` at the repo root (Feb 2026) enumerates
+`server-actions-plan-2026-02.md` (Feb 2026; moved out of the repo root into
+`plans/` on 2026-10-21) enumerates
 five client components that call server actions for read-only data
 fetching:
 
@@ -45,7 +46,7 @@ This advisor plan does two things:
 
 ## Current state
 
-`REFACTOR_SERVER_ACTIONS_PLAN.md` is your input. Read it cold.
+`server-actions-plan-2026-02.md` is your input. Read it cold.
 
 For each of the five components, the typical bad shape (per the original
 plan) is:
@@ -75,7 +76,7 @@ The right shape is one of:
 ### Spike (always)
 
 - Locate each of the five components listed in
-  `REFACTOR_SERVER_ACTIONS_PLAN.md`.
+  `server-actions-plan-2026-02.md`.
 - For each: confirm the bad pattern still exists at `6358b2b2`.
 
 ### Execution (conditional on spike)
@@ -102,7 +103,7 @@ The right shape is one of:
 
 ### Step 1: Read the original plan
 
-Open `REFACTOR_SERVER_ACTIONS_PLAN.md`. List the five components and the
+Open `server-actions-plan-2026-02.md`. List the five components and the
 specific server actions each calls.
 
 ### Step 2: Verify each still has the bad pattern
@@ -122,11 +123,12 @@ For each, you'll see one of three states:
 
 ### Step 3: Branch decision
 
-- **If all 5 are state B/C:** Retire the original plan. Move
-  `REFACTOR_SERVER_ACTIONS_PLAN.md` to `docs/archive/` (per plan 012),
-  add a one-line note: "Resolved at commit \<sha\>; no remaining
-  consumers." Mark plan 016 as REJECTED (with rationale) in
-  `plans/README.md` and STOP.
+- **If all 5 are state B/C:** Retire the original plan. Delete
+  `server-actions-plan-2026-02.md` — git history is its archive, and
+  `docs/` is the published docs tree, so stale plans do not belong there.
+  Record "Resolved at commit \<sha\>; no remaining consumers" on the plan
+  016 row, mark plan 016 REJECTED (with rationale) in `plans/README.md`,
+  and STOP.
 - **If any are state A:** continue to Step 4.
 
 ### Step 4: Refactor each state-A component
@@ -161,9 +163,9 @@ follow-up improvement, not part of this plan.
 
 ### Step 7: Retire the original plan doc
 
-Once execution is done, move `REFACTOR_SERVER_ACTIONS_PLAN.md` to
-`docs/archive/` with a "Completed at commit \<sha\>" note. This action
-overlaps with plan 012; if plan 012 already moved it, just confirm.
+Once execution is done, delete `server-actions-plan-2026-02.md` and record
+"Completed at commit \<sha\>" on the plan 016 row in `plans/README.md`. Plan
+012 already moved it out of the repo root; this step removes the last copy.
 
 ## Test plan
 
@@ -177,7 +179,7 @@ overlaps with plan 012; if plan 012 already moved it, just confirm.
 - [ ] `grep -rn "useEffect" src/components/ src/app/ | grep -i "action\\|fetch" | wc -l` — count is no greater than before (track baseline before starting).
 - [ ] `bun run typecheck` exits 0.
 - [ ] `bun run test` exits 0.
-- [ ] `REFACTOR_SERVER_ACTIONS_PLAN.md` has been moved to `docs/archive/` (or noted RESOLVED).
+- [ ] `plans/server-actions-plan-2026-02.md` has been deleted (or noted RESOLVED).
 - [ ] `plans/README.md` status row for 016 updated.
 
 ## STOP conditions

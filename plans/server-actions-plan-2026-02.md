@@ -1,5 +1,10 @@
 # Server Actions Refactoring Plan
 
+> **Written February 2026. Not current guidance, and not a live checklist.** None of
+> the items below have been executed. This file is kept only because it is the input
+> to [plan 016](./016-finish-server-actions-refactor.md), which decides whether to
+> finish or retire the refactor. It moved here from the repo root on 2026-10-21.
+
 ## Problem Statement
 
 Server actions are being misused for data fetching throughout the codebase. Per Next.js best practices and our own `CLAUDE.md`:

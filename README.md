@@ -66,6 +66,13 @@ bun dev
 
 ShipKit's upstream is [Bones](https://github.com/shipkit-io/bones). Bones is the root template; ShipKit is the everything-included build that proves the integrations work together.
 
+The scaffolder above is [`create-shipkit-app`](https://github.com/lacymorrow/shipkit-cli). It does more than the first install: `sync` pulls later template changes into an existing site, `add` installs registry items, and `deploy` ships to Vercel.
+
+```bash
+bunx create-shipkit-app@latest sync     # pull upstream template changes
+bunx create-shipkit-app@latest --help   # all commands
+```
+
 ## Documentation
 
 - 📚 [Full Documentation](docs/index.mdx)

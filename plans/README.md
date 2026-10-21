@@ -17,26 +17,62 @@ fixes can land with confidence.
 
 ## Status table
 
-| #   | Title                                                                        | Priority | Effort | Category                  | Issue                                                    | Status  |
-| --- | ---------------------------------------------------------------------------- | -------- | ------ | ------------------------- | -------------------------------------------------------- | ------- |
-| 008 | Characterization tests for `payment-service.ts`                              | P2       | M      | tests                     | [#229](https://github.com/lacymorrow/shipkit/issues/229) | ⬜ todo |
-| 009 | Characterization tests for `auth-service.ts`                                 | P2       | L      | tests                     | [#230](https://github.com/lacymorrow/shipkit/issues/230) | ⬜ todo |
-| 001 | Enforce team membership on `GET /api/projects`                               | P1       | S      | security (IDOR)           | [#222](https://github.com/lacymorrow/shipkit/issues/222) | ⬜ todo |
-| 002 | LemonSqueezy webhook — reject untrusted `custom_data.user_id`                | P1       | S      | security (IDOR / payment) | [#223](https://github.com/lacymorrow/shipkit/issues/223) | ✅ done |
-| 003 | Resolve dangling RBAC role check in `auth.ts`                                | P1       | M      | security                  | [#224](https://github.com/lacymorrow/shipkit/issues/224) | ⬜ todo |
-| 004 | Payment-webhook idempotency — unique constraint + tx                         | P1       | M      | correctness (money)       | [#225](https://github.com/lacymorrow/shipkit/issues/225) | ⬜ todo |
-| 005 | Temporary links — one-time use, stop extending expiry on read                | P1       | S      | security (replay)         | [#226](https://github.com/lacymorrow/shipkit/issues/226) | ⬜ todo |
-| 006 | Add DB indexes on hot foreign-key columns                                    | P2       | S      | performance               | [#227](https://github.com/lacymorrow/shipkit/issues/227) | ⬜ todo |
-| 007 | Payment service — fix N+1 in `getUsersWithPayments` / `getPaymentsWithUsers` | P2       | M      | performance               | [#228](https://github.com/lacymorrow/shipkit/issues/228) | ⬜ todo |
-| 010 | Remove `typescript.ignoreBuildErrors: true` from `next.config.ts`            | P2       | M      | dx / correctness          | [#231](https://github.com/lacymorrow/shipkit/issues/231) | ✅ done |
-| 016 | Direction spike — finish or retire server-actions-for-data-fetching cleanup  | P2       | L      | direction                 | [#237](https://github.com/lacymorrow/shipkit/issues/237) | ⬜ todo |
-| 011 | Memoize `isAdmin()` per request                                              | P3       | S      | performance               | [#232](https://github.com/lacymorrow/shipkit/issues/232) | ⬜ todo |
-| 012 | Retire or archive stale root planning artifacts                              | P3       | S      | docs / tech-debt          | [#233](https://github.com/lacymorrow/shipkit/issues/233) | ⬜ todo |
-| 013 | Replace `npm run` / `npx` in `package.json` scripts with `bun run` / `bunx`  | P3       | S      | dx                        | [#234](https://github.com/lacymorrow/shipkit/issues/234) | ⬜ todo |
-| 014 | Lazy-load Builder.io SDK and dedupe `getPageData` in CMS catch-all           | P3       | M      | performance               | [#235](https://github.com/lacymorrow/shipkit/issues/235) | ⬜ todo |
-| 015 | Remove stale `.env.old` / `.env.local.disabled` from the working tree        | P3       | S      | dx / hygiene              | [#236](https://github.com/lacymorrow/shipkit/issues/236) | ⬜ todo |
-| 017 | Direction — document the shadcn component registry as a distribution channel | P3       | S      | direction                 | [#238](https://github.com/lacymorrow/shipkit/issues/238) | ⬜ todo |
-| 018 | Direction — publish the `cli/` scaffolder and link it from README            | P3       | M      | direction                 | [#239](https://github.com/lacymorrow/shipkit/issues/239) | ⬜ todo |
+| #   | Title                                                                        | Priority | Effort | Category                  | Issue                                                    | Status     |
+| --- | ---------------------------------------------------------------------------- | -------- | ------ | ------------------------- | -------------------------------------------------------- | ---------- |
+| 008 | Characterization tests for `payment-service.ts`                              | P2       | M      | tests                     | [#229](https://github.com/lacymorrow/shipkit/issues/229) | ⬜ todo    |
+| 009 | Characterization tests for `auth-service.ts`                                 | P2       | L      | tests                     | [#230](https://github.com/lacymorrow/shipkit/issues/230) | ⬜ todo    |
+| 001 | Enforce team membership on `GET /api/projects`                               | P1       | S      | security (IDOR)           | [#222](https://github.com/lacymorrow/shipkit/issues/222) | ⬜ todo    |
+| 002 | LemonSqueezy webhook — reject untrusted `custom_data.user_id`                | P1       | S      | security (IDOR / payment) | [#223](https://github.com/lacymorrow/shipkit/issues/223) | ✅ done    |
+| 003 | Resolve dangling RBAC role check in `auth.ts`                                | P1       | M      | security                  | [#224](https://github.com/lacymorrow/shipkit/issues/224) | ⬜ todo    |
+| 004 | Payment-webhook idempotency — unique constraint + tx                         | P1       | M      | correctness (money)       | [#225](https://github.com/lacymorrow/shipkit/issues/225) | ⬜ todo    |
+| 005 | Temporary links — one-time use, stop extending expiry on read                | P1       | S      | security (replay)         | [#226](https://github.com/lacymorrow/shipkit/issues/226) | ⬜ todo    |
+| 006 | Add DB indexes on hot foreign-key columns                                    | P2       | S      | performance               | [#227](https://github.com/lacymorrow/shipkit/issues/227) | ⬜ todo    |
+| 007 | Payment service — fix N+1 in `getUsersWithPayments` / `getPaymentsWithUsers` | P2       | M      | performance               | [#228](https://github.com/lacymorrow/shipkit/issues/228) | ⬜ todo    |
+| 010 | Remove `typescript.ignoreBuildErrors: true` from `next.config.ts`            | P2       | M      | dx / correctness          | [#231](https://github.com/lacymorrow/shipkit/issues/231) | ✅ done    |
+| 016 | Direction spike — finish or retire server-actions-for-data-fetching cleanup  | P2       | L      | direction                 | [#237](https://github.com/lacymorrow/shipkit/issues/237) | ⬜ todo    |
+| 011 | Memoize `isAdmin()` per request                                              | P3       | S      | performance               | [#232](https://github.com/lacymorrow/shipkit/issues/232) | ⬜ todo    |
+| 012 | Retire or archive stale root planning artifacts                              | P3       | S      | docs / tech-debt          | [#233](https://github.com/lacymorrow/shipkit/issues/233) | ✅ done    |
+| 013 | Replace `npm run` / `npx` in `package.json` scripts with `bun run` / `bunx`  | P3       | S      | dx                        | [#234](https://github.com/lacymorrow/shipkit/issues/234) | ✅ done    |
+| 014 | Lazy-load Builder.io SDK and dedupe `getPageData` in CMS catch-all           | P3       | M      | performance               | [#235](https://github.com/lacymorrow/shipkit/issues/235) | ⬜ todo    |
+| 015 | Remove stale `.env.old` / `.env.local.disabled` from the working tree        | P3       | S      | dx / hygiene              | [#236](https://github.com/lacymorrow/shipkit/issues/236) | 🚫 retired |
+| 017 | Direction — document the shadcn component registry as a distribution channel | P3       | S      | direction                 | [#238](https://github.com/lacymorrow/shipkit/issues/238) | ⬜ todo    |
+| 018 | Direction — publish the `cli/` scaffolder and link it from README            | P3       | M      | direction                 | [#239](https://github.com/lacymorrow/shipkit/issues/239) | ✅ done    |
+
+Notes on the rows above, where what shipped differs from what the plan said:
+
+- **012** archived one file and deleted three, instead of archiving all of them
+  to `docs/archive/`. `plan.md`, `audit-progress.md` and
+  `validation-improvements.md` had no inbound references and are gone; git
+  history is their archive. `REFACTOR_SERVER_ACTIONS_PLAN.md` is the stated
+  input to plan 016, so it moved to `plans/server-actions-plan-2026-02.md`
+  rather than being deleted. Nothing moved into `docs/` — that is the
+  published Fumadocs tree, so stale plans there would ship to the docs site.
+  `WORKFLOW.md` stays at the root: `AGENTS.md` links it, so it is
+  load-bearing. `ai.mdx` was already gone. `SYNC_UPSTREAM.md` also stays, but
+  it is **not** confirmed current — it is fork-facing, nothing references it,
+  its three `{owner}/{repo}` placeholders are never substituted (so its
+  "Quick Sync (Recommended)" button is a dead link as written), and it
+  predates both `bun run upstream:pull` and `create-shipkit-app sync`. That
+  is a fork-onboarding decision rather than root cleanup, so it was left
+  alone and filed separately.
+- **013** took Option B for `postinstall` (`bunx`, not `npx`). The plan picked
+  Option A to keep `npm install` working for forks, but that chain already
+  starts with `bun run generate`, so an npm-only install fails at the first
+  link either way and the exception bought nothing.
+  `tests/node/package-scripts-use-bun.test.ts` now enforces the convention;
+  `npm --prefix docs-site run …` stays allowed, since `docs-site/` ships its
+  own `package-lock.json`.
+- **015** is retired with no code change. Its premise was wrong: none of those
+  env files were ever tracked, and `.gitignore` line 66 (`*.env*`) already
+  covers all four. Files like `.env.old` or `.env.prod` may still sit in a
+  developer's working tree; deleting and rotating those is an operator action
+  on local secrets, not a repo change. The plan file was removed.
+- **018** shipped outside this repo. The scaffolder now lives in
+  [lacymorrow/shipkit-cli](https://github.com/lacymorrow/shipkit-cli) and is
+  published as `create-shipkit-app` (`0.4.2` at time of writing), so its
+  `cli/README.md` and publish workflow belong there. The npm name
+  `create-shipkit` is **not** ours. What was left here was the README link,
+  which is now in place.
 
 ## How to execute a plan
 
