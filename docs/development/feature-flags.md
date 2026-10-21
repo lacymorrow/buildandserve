@@ -5,7 +5,7 @@ description: "How Shipkit's build-time feature detection works."
 
 # Feature Flags
 
-Shipkit detects which features are available at build time by checking environment variables. No manual flag configuration needed — set the env vars for a feature and it turns on.
+Shipkit works out which features are available by checking environment variables, at build time for the UI and at request time for server code. There is no manual flag configuration: set the env vars for a feature and it turns on.
 
 ## How It Works
 
@@ -110,7 +110,7 @@ Mirrored keys: `BUILDER_API_KEY`, `CLERK_PUBLISHABLE_KEY`, `SUPABASE_URL`, `SUPA
 
 ## APP_SECRET Derivation
 
-If `APP_SECRET` is set, secrets like `PAYLOAD_SECRET` and `BETTER_AUTH_SECRET` are treated as satisfied — they derive from the master secret. One env var, multiple features.
+If `APP_SECRET` is set, secrets like `PAYLOAD_SECRET` and `BETTER_AUTH_SECRET` are treated as satisfied, since they derive from the master secret. One env var, multiple features.
 
 ## Complete Flag Reference
 
@@ -201,18 +201,32 @@ If `APP_SECRET` is set, secrets like `PAYLOAD_SECRET` and `BETTER_AUTH_SECRET` a
 
 ## Adding a New Feature Flag
 
-1. Add detection in `src/config/features-config.ts`:
+1. Declare the feature in `src/config/features-table.ts`. One entry, naming the keys it needs and its kill switch:
 
 ```typescript
-buildTimeFeatures.MY_FEATURE_ENABLED = hasEnv("MY_API_KEY") && !envIsTrue("DISABLE_MY_FEATURE");
+MY_FEATURE: {
+  label: "My Feature",
+  env: ["MY_API_KEY"],
+  disable: "DISABLE_MY_FEATURE",
+  docs: "https://example.com/api-keys",
+},
 ```
 
-2. Add the env var to `src/env.ts` for type safety.
-3. Use `env.NEXT_PUBLIC_FEATURE_MY_FEATURE_ENABLED` client-side or `buildTimeFeatures.MY_FEATURE_ENABLED` at build time.
+That's the only declaration site. `features-config.ts`, `bun run doctor` and the server guard all read this table, so a flag you assign by hand anywhere else is invisible to all three. `FeatureKey` is `keyof typeof table`, which means a feature that isn't in the table can't be guarded at all: `assertFeatureEnabled("MY_FEATURE")` won't compile.
+
+2. Add the env vars and the generated flag to `src/env.ts`. `MY_API_KEY` goes in the server schema; `NEXT_PUBLIC_FEATURE_MY_FEATURE_ENABLED` goes in both the client schema and `runtimeEnv`. Add the flag name to `tests/unit/config/features-table.test.ts` as well. That test pins the whole flag set, and when it fails you get an array diff rather than an explanation.
+
+3. Guard the server code. Every action that reaches the feature needs `assertFeatureEnabled("MY_FEATURE")` or `withFeature(...)`. Skip this and `DISABLE_MY_FEATURE` is only a UI hint.
+
+4. Use the client flag for presentation: `env.NEXT_PUBLIC_FEATURE_MY_FEATURE_ENABLED`.
+
+Then run `bun run doctor`. Your feature should read `on`, or `waiting` on a key it names, or `off`. It's the fastest way to find out whether the table entry says what you meant.
 
 ## Key Files
 
-| File                            | Purpose                             |
-| ------------------------------- | ----------------------------------- |
-| `src/config/features-config.ts` | Feature detection + flag generation |
-| `src/env.ts`                    | T3 Env schema (runtime validation)  |
+| File                            | Purpose                                         |
+| ------------------------------- | ----------------------------------------------- |
+| `src/config/features-table.ts`  | Where every feature is declared                 |
+| `src/config/features-config.ts` | Evaluates the table into build-time flags       |
+| `src/server/feature-guard.ts`   | Refuses a server action when its feature is off |
+| `src/env.ts`                    | T3 Env schema (runtime validation)              |
