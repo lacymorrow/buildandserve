@@ -10,7 +10,7 @@ import { blogAuthors, getActiveAuthors, getAuthorById } from "@/config/blog-auth
 import { constructMetadata } from "@/config/metadata";
 
 export const metadata: Metadata = constructMetadata({
-  title: "Blog Authors Demo | Shipkit",
+  title: "Blog Authors Demo",
   description: "Demo page showcasing the new blog author system components and features.",
 });
 

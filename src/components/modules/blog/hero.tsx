@@ -9,9 +9,11 @@ export const BlogHero = () => {
         <div className="flex items-center justify-center gap-x-3">
           {/* <Icon name="logo" className="w-10 h-10" /> */}
           <Image src={logoImage} alt="Shipkit" width={100} height={100} priority />
-          <h1 className="text-4xl font-extrabold tracking-tight text-primary/90 sm:text-5xl">
+          {/* Not an <h1>: this hero renders in the blog layout, above every blog
+              route, so each page owns its own single <h1> (LAC-3513). */}
+          <p className="text-4xl font-extrabold tracking-tight text-primary/90 sm:text-5xl">
             {siteConfig.name} Blog
-          </h1>
+          </p>
         </div>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
           Shipkit is a starter template made with Next.js, React, and Tailwind CSS. Subscribe to our

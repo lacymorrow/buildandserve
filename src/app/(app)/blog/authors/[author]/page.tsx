@@ -58,7 +58,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const displayName = authorUtils.getDisplayName(author);
 
   return constructMetadata({
-    title: `Posts by ${displayName} | Shipkit Blog`,
+    title: `Posts by ${displayName}`,
     description: `Read all blog posts written by ${displayName}. Discover insights, tutorials, and best practices for app development.`,
   });
 }

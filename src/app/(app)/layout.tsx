@@ -60,31 +60,48 @@ export default function Layout({
           dangerouslySetInnerHTML={{
             __html: JSON.stringify({
               "@context": "https://schema.org",
-              "@type": "SoftwareApplication",
-              name: siteConfig.title,
-              description: siteConfig.description,
-              url: siteConfig.url,
-              applicationCategory: "DeveloperApplication",
-              operatingSystem: "Any",
-              offers: {
-                "@type": "Offer",
-                price: "0",
-                priceCurrency: "USD",
-              },
-              author: {
-                "@type": "Person",
-                name: siteConfig.creator.name,
-                url: siteConfig.creator.url,
-              },
-              codeRepository: siteConfig.repo.url,
-              programmingLanguage: ["TypeScript", "JavaScript"],
-              runtimePlatform: "Node.js",
-              isBasedOn: {
-                "@type": "SoftwareApplication",
-                name: "shipkit.io",
-                url: "https://shipkit.io",
-                applicationCategory: "DeveloperApplication",
-              },
+              // SoftwareApplication requires aggregateRating/review for Google rich
+              // results and rejects code-repo properties, so we describe the site as
+              // Organization + WebSite + SoftwareSourceCode instead (LAC-3513).
+              "@graph": [
+                {
+                  "@type": "Organization",
+                  "@id": `${siteConfig.url}/#organization`,
+                  name: siteConfig.title,
+                  url: siteConfig.url,
+                  logo: {
+                    "@type": "ImageObject",
+                    url: `${siteConfig.url}/logo.png`,
+                  },
+                  sameAs: [siteConfig.links.x, siteConfig.links.github].filter(Boolean),
+                },
+                {
+                  "@type": "WebSite",
+                  "@id": `${siteConfig.url}/#website`,
+                  name: siteConfig.title,
+                  description: siteConfig.description,
+                  url: siteConfig.url,
+                  publisher: { "@id": `${siteConfig.url}/#organization` },
+                  inLanguage: "en-US",
+                },
+                {
+                  "@type": "SoftwareSourceCode",
+                  "@id": `${siteConfig.url}/#source-code`,
+                  name: siteConfig.title,
+                  description: siteConfig.description,
+                  url: siteConfig.url,
+                  codeRepository: siteConfig.repo.url,
+                  programmingLanguage: ["TypeScript", "JavaScript"],
+                  runtimePlatform: "Node.js",
+                  author: { "@id": `${siteConfig.url}/#organization` },
+                  // shipkit.io attribution (see the white-label note below).
+                  isBasedOn: {
+                    "@type": "SoftwareSourceCode",
+                    name: "shipkit.io",
+                    url: "https://shipkit.io",
+                  },
+                },
+              ],
             }),
           }}
         />

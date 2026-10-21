@@ -2,13 +2,36 @@ import type { Buffer } from "node:buffer";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { MetadataRoute } from "next";
+import { getActiveAuthors, getAuthorByName } from "@/config/blog-authors";
 import { routes } from "@/config/routes";
 import { siteConfig } from "@/config/site-config";
+import { type BlogPost, getBlogCategories, getBlogPosts } from "@/lib/blog";
 import { changelogManifest } from "@/lib/generated/changelog-manifest";
 
 interface ContentFile {
   slug: string;
   path: string;
+}
+
+// Mirrors generateStaticParams in blog/authors/[author]/page.tsx so every
+// rendered author page is also listed in the sitemap.
+function getBlogAuthorIds(posts: BlogPost[]): string[] {
+  const authorIds = new Set<string>();
+  getActiveAuthors().forEach((author) => {
+    authorIds.add(author.id);
+  });
+  posts.forEach((post) => {
+    if (post.author) {
+      authorIds.add(getAuthorByName(post.author).id);
+    }
+    if (post.authorObject) {
+      authorIds.add(post.authorObject.id);
+    }
+    post.authorObjects?.forEach((author) => {
+      authorIds.add(author.id);
+    });
+  });
+  return Array.from(authorIds);
 }
 
 // Utility function to get content files
@@ -39,32 +62,44 @@ async function getContentFiles(contentDir: string): Promise<ContentFile[]> {
   }
 }
 
-// This function will be called at build time and can also be called on-demand
-export async function generateSitemaps() {
-  // Count the number of blog posts and docs to determine sitemap splitting
-  const [_blogFiles, _docFiles] = await Promise.all([
-    getContentFiles("blog"),
-    getContentFiles("docs"),
-  ]);
-
-  const sitemaps = [{ id: 0 }]; // Static routes
+// The shard ids this route serves. Exported so robots.ts can advertise the
+// real sitemap URLs: with generateSitemaps, Next serves /sitemap/<id>.xml and
+// there is no /sitemap.xml to link to (LAC-3513).
+export function getSitemapShardIds(): number[] {
+  const ids = [0]; // Static routes
 
   // Only include blog sitemap if blog is enabled
   if (process.env.NEXT_PUBLIC_HAS_BLOG === "true") {
-    sitemaps.push({ id: 1 }); // Blog posts
-    sitemaps.push({ id: 2 }); // Documentation
+    ids.push(1); // Blog posts
+    ids.push(2); // Documentation
   } else {
-    sitemaps.push({ id: 1 }); // Documentation (when blog is disabled)
+    ids.push(1); // Documentation (when blog is disabled)
   }
 
   if (changelogManifest.length > 0) {
-    sitemaps.push({ id: sitemaps.length }); // Changelog entries
+    ids.push(ids.length); // Changelog entries
   }
 
-  return sitemaps;
+  return ids;
 }
 
-export default async function sitemap({ id }: { id: number }): Promise<MetadataRoute.Sitemap> {
+// This function will be called at build time and can also be called on-demand.
+// Synchronous: the shard list is derived from env + the changelog manifest, so
+// there is nothing to await (it previously awaited two discarded fs reads).
+export function generateSitemaps() {
+  return getSitemapShardIds().map((id) => ({ id }));
+}
+
+// Next 16 hands `id` to this route as a Promise that resolves to the URL
+// segment, i.e. a string. It was typed as `number` and switched on directly, so
+// every `case` missed, every shard fell through to `default` and the whole
+// sitemap shipped empty (LAC-3513).
+export default async function sitemap({
+  id,
+}: {
+  id: Promise<string> | string | number;
+}): Promise<MetadataRoute.Sitemap> {
+  const shard = Number(await id);
   // Marketing pages (highest priority)
   const marketingRoutes = [
     {
@@ -129,7 +164,7 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
 
   // When we have dynamic routes, we can split them into multiple sitemaps
   // based on the id parameter
-  switch (id) {
+  switch (shard) {
     case 0:
       // Main sitemap with static routes
       return [...marketingRoutes, ...docRoutes, changelogRoute, ...supportRoutes];
@@ -163,7 +198,30 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
           };
         })
       );
-      return blogRoutes;
+
+      // The blog index, category and author pages are indexable and rendered by
+      // generateStaticParams, so they belong in the sitemap too (LAC-3513).
+      const posts = await getBlogPosts().catch(() => []);
+      const blogIndexRoute = {
+        url: `${siteConfig.url}${routes.blog}`,
+        lastModified: new Date(),
+        changeFrequency: "weekly" as const,
+        priority: 0.7,
+      };
+      const categoryRoutes = getBlogCategories(posts).map((category) => ({
+        url: `${siteConfig.url}${routes.blog}/categories/${encodeURIComponent(category.name)}`,
+        lastModified: new Date(),
+        changeFrequency: "weekly" as const,
+        priority: 0.5,
+      }));
+      const authorRoutes = getBlogAuthorIds(posts).map((authorId) => ({
+        url: `${siteConfig.url}${routes.blog}/authors/${encodeURIComponent(authorId)}`,
+        lastModified: new Date(),
+        changeFrequency: "weekly" as const,
+        priority: 0.4,
+      }));
+
+      return [blogIndexRoute, ...blogRoutes, ...categoryRoutes, ...authorRoutes];
     }
     case 2: {
       // Documentation pages sitemap (only when blog is enabled)
@@ -189,7 +247,7 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
       // Changelog sitemap (last segment, dynamic ID based on blog config)
       if (changelogManifest.length > 0) {
         const changelogId = process.env.NEXT_PUBLIC_HAS_BLOG === "true" ? 3 : 2;
-        if (id === changelogId) {
+        if (shard === changelogId) {
           return changelogManifest.map((entry) => ({
             url: `${siteConfig.url}/changelog/${(entry.frontmatter.slug as string | undefined) ?? entry.filename.replace(/\.(mdx?|md)$/, "")}`,
             lastModified: entry.frontmatter.publishedAt

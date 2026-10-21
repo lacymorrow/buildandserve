@@ -7,11 +7,11 @@ import { FAQ } from "../_shipkit-io-components/faq";
 import { FeaturesTable } from "../_shipkit-io-components/features-table";
 
 export const metadata: Metadata = constructMetadata({
-  title: `${siteConfig.title} Features - Next.js SaaS Boilerplate`,
+  title: "Features - Next.js SaaS Boilerplate",
   description:
     "Compare Shipkit features: Next.js 16, TypeScript, Payload CMS, Better Auth, AI integrations, 100+ components. The most complete Next.js SaaS starter kit.",
   openGraph: {
-    title: `${siteConfig.title} Features - Next.js SaaS Boilerplate`,
+    title: "Features - Next.js SaaS Boilerplate",
     description:
       "Compare Shipkit features: Next.js 16, TypeScript, Payload CMS, Better Auth, AI integrations, 100+ components. The most complete Next.js SaaS starter kit.",
     type: "website",

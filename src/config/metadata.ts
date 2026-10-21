@@ -8,6 +8,12 @@ const getDefaultTitleString = (title: Metadata["title"]): string | undefined => 
   if (typeof title === "string") {
     return title;
   }
+  // Pages that opt out of the `%s | Shipkit` template pass { absolute: "..." }.
+  // Without this branch their og:title and twitter:title silently fall back to
+  // the site default instead of the page title (LAC-3513).
+  if (title && typeof title === "object" && "absolute" in title) {
+    return title.absolute ?? undefined;
+  }
   if (title && typeof title === "object" && "default" in title) {
     return title.default ?? undefined; // Return undefined if title.default is null
   }
@@ -49,8 +55,10 @@ const defaultTwitter: Twitter = {
 export const defaultMetadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
   title: {
-    default: siteConfig.title,
-    template: `%s | ${siteConfig.tagline}`,
+    default: `${siteConfig.title} — ${siteConfig.tagline}`,
+    // Appends the site name, not the tagline: the tagline is a sentence, and
+    // suffixing it pushed every page title past the ~60-char SERP cut (LAC-3513).
+    template: `%s | ${siteConfig.title}`,
   },
   description: siteConfig.description,
   applicationName: siteConfig.title,
@@ -168,27 +176,31 @@ export const constructMetadata = ({
   };
 };
 
-// Route-specific metadata for better CTR
+// Route-specific metadata for better CTR.
+// Titles must NOT include the site name — the layout title template appends
+// `| ${siteConfig.title}` and a manual suffix renders it twice (LAC-3513).
 export const routeMetadata = {
   home: {
-    title: `${siteConfig.title} - ${siteConfig.tagline}`,
-    description: `Transform your app idea into reality with ${siteConfig.title}'s all-in-one development platform. Built with Next.js, TypeScript, and modern tools for rapid, production-ready deployment.`,
+    // Absolute: the home title already names the site, so the template would
+    // repeat it.
+    title: { absolute: `${siteConfig.title} — ${siteConfig.tagline}` },
+    description: `Build production-ready apps fast with ${siteConfig.title}: Next.js, TypeScript, auth, payments, and a CMS wired up and ready to deploy.`,
   },
   features: {
-    title: `Features - Modern App Development Made Simple | ${siteConfig.title}`,
+    title: "Features - Modern App Development Made Simple",
     description: `Discover how ${siteConfig.title} accelerates app development with Builder.io, Payload CMS, Auth.js, and more. Get enterprise-grade features without the complexity.`,
   },
   pricing: {
-    title: `Simple, Transparent Pricing | ${siteConfig.title}`,
+    title: "Simple, Transparent Pricing",
     description:
       "Choose the perfect plan for your app. Start free, scale as you grow. All plans include core features, world-class support, and automatic updates.",
   },
   docs: {
-    title: `Documentation - Build Better Apps Faster | ${siteConfig.title}`,
+    title: "Documentation - Build Better Apps Faster",
     description: `Comprehensive guides, API references, and examples to help you build production-ready apps with ${siteConfig.title}. From quick starts to advanced topics.`,
   },
   faq: {
-    title: `FAQ - Frequently Asked Questions | ${siteConfig.title}`,
-    description: `Common questions about ${siteConfig.title} — features, pricing, setup, and what to expect.`,
+    title: "FAQ - Frequently Asked Questions",
+    description: `Answers to the common questions about ${siteConfig.title}: what is included, how pricing and licensing work, how to set it up, and what support you get.`,
   },
 };

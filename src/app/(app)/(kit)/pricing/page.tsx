@@ -8,11 +8,11 @@ import { siteConfig } from "@/config/site-config";
 import { singlePlan } from "@/content/pricing/pricing-content";
 import { FAQ } from "../_shipkit-io-components/faq";
 export const metadata: Metadata = constructMetadata({
-  title: "Pricing - Ship Your Next.js App This Week | Shipkit",
+  title: "Pricing - Ship Your Next.js App This Week",
   description:
     "$249 one-time. The complete Next.js stack with auth, payments, database, CMS, AI, and 100+ components. Lifetime updates, no recurring fees.",
   openGraph: {
-    title: "Pricing - Ship Your Next.js App This Week | Shipkit",
+    title: "Pricing - Ship Your Next.js App This Week",
     description:
       "$249 one-time. The complete Next.js stack with auth, payments, database, CMS, AI, and 100+ components. Lifetime updates, no recurring fees.",
     type: "website",

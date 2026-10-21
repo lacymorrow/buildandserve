@@ -10,9 +10,9 @@ import { formatDate } from "@/lib/utils/format-date";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = constructMetadata({
-  title: "Blog - Latest Updates & Guides | Shipkit",
+  title: "Blog - Latest Updates & Guides",
   description:
-    "Stay up to date with the latest app development trends, tutorials, and best practices. Learn how to build better apps faster with Shipkit's expert guides and tips.",
+    "Stay up to date with the latest app development trends, tutorials, and best practices. Build better apps faster with Shipkit's guides.",
 });
 
 // Enhanced BlogPost type with LogSpot-style fields
@@ -40,6 +40,9 @@ const BlogPage = async () => {
 
   return (
     <div className="w-full">
+      {/* The visible blog title lives in the layout hero, which cannot be an <h1>
+          because it renders above every blog route (LAC-3513). */}
+      <h1 className="sr-only">{siteConfig.name} Blog</h1>
       {/* Timeline container with proper spacing */}
       <Suspense fallback={<BlogPostListSkeleton count={3} />}>
         <div className="space-y-8">
