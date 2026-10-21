@@ -2429,7 +2429,7 @@
       "description": "User feedback system with dialog and popover components, server actions, and database-backed feedback service.",
       "categories": ["shipkit", "feedback"],
       "dependencies": ["zod@3.25.76", "lucide-react@0.564.0"],
-      "registryDependencies": ["@shipkit/cn"],
+      "registryDependencies": ["@shipkit/cn", "@shipkit/feature-guard"],
       "files": [
         {
           "path": "src/components/forms/feedback-dialog.tsx",
