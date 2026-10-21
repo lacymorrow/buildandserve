@@ -83,7 +83,7 @@ async function GitHubUsersTableContent() {
       return {
         ...user,
         githubDetails: details,
-        isOwner: user.githubUsername === siteConfig.repo.owner,
+        isOwner: user.githubUsername === siteConfig.deliveryRepo.owner,
       };
     })
   );

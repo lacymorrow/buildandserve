@@ -41,8 +41,28 @@ export const metadata: Metadata = constructMetadata({
   description: `Download ${siteConfig.name} and get started with the complete source code, documentation, and all features.`,
 });
 
-const installationCode = `# Clone the repository
-git clone ${siteConfig.repo.url}
+/**
+ * The install preview, built from whichever delivery path the viewer actually
+ * has.
+ *
+ * The clone form names the PRIVATE delivery repo, so it is only ever built for
+ * a viewer whose repository access the server has confirmed. This preview used
+ * to be a module constant rendered unconditionally, which put
+ * `lacymorrow/shipkit` on the page for signed-out visitors once `deliveryRepo`
+ * stopped being the public starter (LAC-5299, caught by QA on LAC-5301).
+ *
+ * Anyone else sees the archive steps, which is the path the direct-download
+ * card gives them anyway, so the preview stays useful without naming a repo
+ * they cannot clone.
+ */
+const buildInstallationCode = (hasRepoAccess: boolean) => {
+  const start = hasRepoAccess
+    ? `# Clone the repository
+git clone ${siteConfig.deliveryRepo.url}`
+    : `# Unzip the archive you downloaded
+unzip ${siteConfig.branding.projectSlug}.zip`;
+
+  return `${start}
 
 # Change directory
 cd ${siteConfig.branding.projectSlug}
@@ -52,18 +72,7 @@ bun install --frozen-lockfile
 
 # Start the development server
 bun dev`;
-
-const _dockerCode = `# Clone the repository
-git clone ${siteConfig.repo.url}
-
-# Change directory
-cd ${siteConfig.branding.projectSlug}
-
-# Build the Docker image
-docker build -t ${siteConfig.branding.projectSlug} .
-
-# Run the container
-docker run -p 3000:3000 ${siteConfig.branding.projectSlug}`;
+};
 
 interface DownloadState {
   isAuthenticated: boolean;
@@ -122,7 +131,7 @@ export default async function DownloadPage() {
         </div>
 
         {/* Installation Preview */}
-        <InstallationPreview />
+        <InstallationPreview repoAccess={repoAccess} />
 
         {/* Support Section */}
         <SupportSection />
@@ -316,7 +325,7 @@ function GitHubAccessCard({ downloadState }: { downloadState: DownloadState }) {
               <AlertDescription>
                 You can now clone the repository directly:
                 <CodeWindow
-                  code={`git clone ${siteConfig.repo.url}`}
+                  code={`git clone ${siteConfig.deliveryRepo.url}`}
                   language="bash"
                   variant="single"
                   showLineNumbers={false}
@@ -355,7 +364,12 @@ function GitHubAccessCard({ downloadState }: { downloadState: DownloadState }) {
   );
 }
 
-function InstallationPreview() {
+function InstallationPreview({ repoAccess }: { repoAccess: RepoAccessStatus }) {
+  // Only a confirmed grant gets the clone form. "pending" is an invitation the
+  // buyer has not accepted yet and "unavailable" means we could not check, so
+  // neither is proof of access.
+  const hasRepoAccess = repoAccess === "granted";
+
   return (
     <Card>
       <CardHeader>
@@ -372,25 +386,13 @@ function InstallationPreview() {
           <h4 className="mb-3 font-semibold">Quick Start (Recommended)</h4>
           <CodeWindow
             title="Terminal"
-            code={installationCode}
+            code={buildInstallationCode(hasRepoAccess)}
             language="bash"
             showLineNumbers={false}
             theme="dark"
             variant="minimal"
           />
         </div>
-
-        {/* <div>
-					<h4 className="font-semibold mb-3">Using Docker</h4>
-					<CodeWindow
-						title="Terminal"
-						code={dockerCode}
-						language="bash"
-						showLineNumbers={false}
-						theme="dark"
-						variant="minimal"
-					/>
-				</div> */}
       </CardContent>
     </Card>
   );

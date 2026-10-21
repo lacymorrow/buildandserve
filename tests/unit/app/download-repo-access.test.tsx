@@ -48,6 +48,14 @@ vi.mock("@/components/buttons/github-oauth-button", () => ({
 const CLONE_PROMISE = /now clone the repository directly/i;
 const SUPPORT_FALLBACK = /could not confirm repository access/i;
 
+/** The private delivery repo. Must never reach a viewer without confirmed access. */
+const DELIVERY_REPO_PATH = "github.com/lacymorrow/shipkit";
+
+const renderPage = async () => {
+  const { default: DownloadPage } = await import("@/app/(app)/(dashboard)/download/page");
+  render(<TooltipProvider>{await DownloadPage()}</TooltipProvider>);
+};
+
 /** A signed-in buyer whose GitHub account is linked. */
 const renderForBuyer = async (repoAccess: RepoAccessStatus) => {
   mocks.auth.mockResolvedValue({ user: { id: "user-1", email: "buyer@example.com" } });
@@ -95,6 +103,60 @@ describe("download page repository access (LAC-5194)", () => {
 
     expect(screen.queryByText(CLONE_PROMISE)).toBeNull();
     expect(screen.getByText(SUPPORT_FALLBACK)).toBeTruthy();
+  });
+
+  /**
+   * LAC-5301. The Installation Preview card was a module constant rendered
+   * unconditionally, so once `deliveryRepo` stopped being the public starter it
+   * printed `git clone https://github.com/lacymorrow/shipkit` for signed-out
+   * visitors, non-buyers, and buyers whose grant had not landed.
+   *
+   * Asserted on the whole rendered page, not just the preview card, so any
+   * future ungated surface on this page fails here too.
+   */
+  describe("the private delivery repo never reaches a viewer without access (LAC-5301)", () => {
+    it("is absent for a signed-out visitor", async () => {
+      mocks.auth.mockResolvedValue(null);
+
+      await renderPage();
+
+      expect(document.body.textContent).not.toContain(DELIVERY_REPO_PATH);
+      expect(mocks.getRepoAccessStatus).not.toHaveBeenCalled();
+    });
+
+    it("is absent for a signed-in visitor who has not purchased", async () => {
+      mocks.auth.mockResolvedValue({ user: { id: "user-3", email: "browser@example.com" } });
+      mocks.getUserPaymentStatus.mockResolvedValue(false);
+      mocks.getGitHubConnectionStatus.mockResolvedValue({
+        isConnected: true,
+        username: "browser",
+        accessToken: "gho_user_token",
+      });
+
+      await renderPage();
+
+      expect(document.body.textContent).not.toContain(DELIVERY_REPO_PATH);
+    });
+
+    // A buyer is entitled to the product, but until GitHub confirms the grant
+    // the clone command cannot work, so printing it is a false promise as well
+    // as a leak.
+    it.each(["pending", "none", "unavailable"] as const)(
+      "is absent for a buyer whose access is %s",
+      async (repoAccess) => {
+        await renderForBuyer(repoAccess);
+
+        expect(document.body.textContent).not.toContain(DELIVERY_REPO_PATH);
+      }
+    );
+
+    // Positive control. Without this the negatives above could pass trivially.
+    it("is present once access is confirmed, and the public starter is not", async () => {
+      await renderForBuyer("granted");
+
+      expect(document.body.textContent).toContain(DELIVERY_REPO_PATH);
+      expect(document.body.textContent).not.toContain("shipkit-io/bones");
+    });
   });
 
   it("never asks GitHub about a visitor who has not purchased", async () => {

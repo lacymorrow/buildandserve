@@ -94,7 +94,7 @@ async function verifyTokenPermissions(): Promise<{
   error?: string;
 }> {
   try {
-    const apiUrl = `https://api.github.com/repos/${siteConfig.repo.owner}/${siteConfig.repo.name}`;
+    const apiUrl = `https://api.github.com/repos/${siteConfig.deliveryRepo.owner}/${siteConfig.deliveryRepo.name}`;
     const { statusCode, headers, data } = await makeGitHubRequest(apiUrl);
 
     // Check OAuth scopes
@@ -328,12 +328,13 @@ async function downloadLatestRelease(): Promise<{
 
     // Download using GitHub API
     logger.info("Downloading repository archive", { version });
-    const downloadUrl = `https://api.github.com/repos/${siteConfig.repo.owner}/${siteConfig.repo.name}/zipball/main`;
+    const downloadUrl = `https://api.github.com/repos/${siteConfig.deliveryRepo.owner}/${siteConfig.deliveryRepo.name}/zipball/main`;
 
     logger.info("Starting download", { url: downloadUrl });
     await downloadFile(downloadUrl, filePath);
 
-    // Repackage to use clean directory name instead of "lacymorrow-shipkit-<sha>"
+    // Repackage to use a clean directory name instead of GitHub's
+    // "<owner>-<name>-<sha>" zipball root, here "lacymorrow-shipkit-<sha>".
     await repackageZip(filePath);
 
     // Update metadata

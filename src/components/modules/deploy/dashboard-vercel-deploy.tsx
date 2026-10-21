@@ -3,7 +3,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Loader2, Rocket } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useSession } from "@/lib/auth/use-session";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icons } from "@/components/assets/icons";
 import { VercelConnectButton } from "@/components/buttons/vercel-connect-button";
@@ -23,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { routes } from "@/config/routes";
 import { siteConfig } from "@/config/site-config";
+import { useSession } from "@/lib/auth/use-session";
 import { validateProjectName } from "@/lib/schemas/deployment";
 import { cn } from "@/lib/utils";
 import { initiateDeployment } from "@/server/actions/deployment-actions";
@@ -497,12 +497,12 @@ export const DashboardVercelDeploy = ({
             {/* Avatar section */}
             <div className="flex items-center justify-center gap-2">
               <Avatar className="h-12 w-12 border">
-                <AvatarImage src="https://github.com/shipkit-io.png?size=80" alt="Shipkit" />
+                <AvatarImage
+                  src={`https://github.com/${siteConfig.deliveryRepo.owner}.png?size=80`}
+                  alt={siteConfig.deliveryRepo.owner}
+                />
                 <AvatarFallback>
-                  <AvatarImage
-                    src={`https://github.com/${siteConfig.repo.owner}.png?size=80`}
-                    alt={siteConfig.repo.owner}
-                  />
+                  <Icons.github className="h-6 w-6" />
                 </AvatarFallback>
               </Avatar>
               <span className="text-lg text-muted-foreground">+</span>
@@ -521,17 +521,17 @@ export const DashboardVercelDeploy = ({
             <div className="space-y-1 text-center">
               <p className="text-lg">
                 <a
-                  href={`https://github.com/${siteConfig.repo.owner}`}
+                  href={`https://github.com/${siteConfig.deliveryRepo.owner}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-medium text-primary hover:underline"
                 >
-                  {siteConfig.branding.githubOrg}
+                  {siteConfig.deliveryRepo.owner}
                 </a>{" "}
                 <span className="text-foreground">invited you to collaborate on</span>
               </p>
               <p className="text-lg font-semibold">
-                {siteConfig.repo.owner}/{siteConfig.repo.name}
+                {siteConfig.deliveryRepo.owner}/{siteConfig.deliveryRepo.name}
               </p>
             </div>
 

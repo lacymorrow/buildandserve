@@ -6,7 +6,7 @@ import { routes } from "@/config/routes";
 import { siteConfig } from "@/config/site-config";
 
 const installationCode = `# Clone the repository
-git clone ${siteConfig.repo.url}
+git clone ${siteConfig.deliveryRepo.url}
 
 # Change directory
 cd ${siteConfig.branding.projectSlug}
@@ -18,7 +18,7 @@ bun install --frozen-lockfile
 bun dev`;
 
 const dockerCode = `# Clone the repository
-git clone ${siteConfig.repo.url}
+git clone ${siteConfig.deliveryRepo.url}
 
 # Change directory
 cd ${siteConfig.branding.projectSlug}
@@ -77,7 +77,7 @@ export function DashboardTabs({ hasGitHubConnection }: { hasGitHubConnection: bo
                     <span className="block">
                       Clone the repository with{" "}
                       <CodeWindow
-                        code={`git clone ${siteConfig.repo.url}`}
+                        code={`git clone ${siteConfig.deliveryRepo.url}`}
                         language="bash"
                         variant="single"
                         showLineNumbers={false}

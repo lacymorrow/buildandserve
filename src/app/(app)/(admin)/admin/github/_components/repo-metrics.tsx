@@ -37,8 +37,8 @@ export function RepoMetricsSkeleton() {
 }
 
 export async function RepoMetricsContent() {
-  const repoOwner = siteConfig.repo.owner;
-  const repoName = siteConfig.repo.name;
+  const repoOwner = siteConfig.deliveryRepo.owner;
+  const repoName = siteConfig.deliveryRepo.name;
 
   try {
     // Check if octokit is available

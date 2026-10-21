@@ -1,7 +1,6 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useSession } from "@/lib/auth/use-session";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Icons } from "@/components/assets/icons";
@@ -22,6 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { routes } from "@/config/routes";
 import { siteConfig } from "@/config/site-config";
+import { useSession } from "@/lib/auth/use-session";
 import { cn } from "@/lib/utils";
 import { createRedirectUrl } from "@/lib/utils/redirect";
 import { disconnectGitHub, updateGitHubUsername } from "@/server/actions/github";
@@ -118,7 +118,7 @@ export const GitHubConnectButton = ({ className }: { className?: string }) => {
       {isConnected ? (
         <div className={cn("flex flex-col items-center justify-center gap-1", className)}>
           <Link
-            href={siteConfig.repo.url}
+            href={siteConfig.deliveryRepo.url}
             className={cn(buttonVariants({ variant: "outline", size: "lg" }), "w-full")}
             target="_blank"
             rel="noopener noreferrer"

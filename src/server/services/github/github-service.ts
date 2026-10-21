@@ -107,7 +107,13 @@ interface GitHubAccessParams {
   githubUsername: string;
 }
 
-// Cache for 5 minutes
+/**
+ * Fetches a repository from the GitHub API. Cached for 5 minutes.
+ *
+ * Defaults to the private delivery repo, because every caller that passes no
+ * arguments is an admin delivery surface. Pass both arguments to read any other
+ * repo; `getRepoStars` does exactly that to stay on the public one.
+ */
 export const getRepo = cache(async (owner?: string, repo?: string) => {
   if (!isGitHubServiceEnabled()) {
     logger.debug("GitHub Service disabled, skipping getRepo.");
@@ -115,8 +121,8 @@ export const getRepo = cache(async (owner?: string, repo?: string) => {
   }
   try {
     // Use provided values or fall back to siteConfig defaults
-    const repoOwner = owner ?? siteConfig.repo.owner;
-    const repoName = repo ?? siteConfig.repo.name;
+    const repoOwner = owner ?? siteConfig.deliveryRepo.owner;
+    const repoName = repo ?? siteConfig.deliveryRepo.name;
 
     const response = await octokit?.rest.repos.get({
       owner: repoOwner,
@@ -161,13 +167,13 @@ export async function grantGitHubAccess({ githubUsername }: GitHubAccessParams) 
     // Check if user already has access using admin token
     logger.info("Checking existing repository access", {
       githubUsername,
-      repository: `${siteConfig.repo.owner}/${siteConfig.repo.name}`,
+      repository: `${siteConfig.deliveryRepo.owner}/${siteConfig.deliveryRepo.name}`,
     });
 
     try {
       const response = await octokit?.rest.repos.getCollaboratorPermissionLevel({
-        owner: siteConfig.repo.owner,
-        repo: siteConfig.repo.name,
+        owner: siteConfig.deliveryRepo.owner,
+        repo: siteConfig.deliveryRepo.name,
         username: githubUsername,
       });
 
@@ -221,8 +227,8 @@ export async function grantGitHubAccess({ githubUsername }: GitHubAccessParams) 
     // });
 
     const payload = {
-      owner: siteConfig.repo.owner,
-      repo: siteConfig.repo.name,
+      owner: siteConfig.deliveryRepo.owner,
+      repo: siteConfig.deliveryRepo.name,
       username: githubUsername,
       permission: "read",
     };
@@ -264,7 +270,7 @@ export async function getRepoAccessStatus(githubUsername: string): Promise<RepoA
     return "unavailable";
   }
 
-  const repo = { owner: siteConfig.repo.owner, repo: siteConfig.repo.name };
+  const repo = { owner: siteConfig.deliveryRepo.owner, repo: siteConfig.deliveryRepo.name };
 
   try {
     const response = await octokit?.rest.repos.getCollaboratorPermissionLevel({
@@ -339,7 +345,21 @@ export async function revokeGitHubAccess(userId: string) {
       return false; // Indicate no action taken (username not found)
     }
 
-    if (siteConfig.repo.owner === user.githubUsername) {
+    // The delivery repo's owner cannot be removed from it: GitHub rejects
+    // removeCollaborator for the owner, and succeeding would be worse than
+    // failing. So clear the stored username and stop, without calling GitHub.
+    //
+    // This branch was unreachable until LAC-5299. It used to compare against the
+    // org `shipkit-io`, which no user account can equal. It now compares against
+    // `lacymorrow`, a real account, and that is the point of it.
+    //
+    // NOT SAFE AS WRITTEN, see LAC-5302. `users.githubUsername` is user-writable
+    // (`updateProfile` in `src/server/actions/settings.ts` accepts it unvalidated),
+    // so any user can set it to the owner's login and take this branch: their real
+    // collaborator access is never removed and the revoke still reports success.
+    // The root cause is that revoke trusts this column for identity at all. Do not
+    // read this comment as a clean bill of health for the branch.
+    if (siteConfig.deliveryRepo.owner === user.githubUsername) {
       // Update user record
       await db
         ?.update(users)
@@ -358,8 +378,8 @@ export async function revokeGitHubAccess(userId: string) {
     }
 
     logger.info("Removing user as collaborator", {
-      owner: siteConfig.repo.owner,
-      repo: siteConfig.repo.name,
+      owner: siteConfig.deliveryRepo.owner,
+      repo: siteConfig.deliveryRepo.name,
       username: user.githubUsername,
     });
 
@@ -367,8 +387,8 @@ export async function revokeGitHubAccess(userId: string) {
       // First, check for and cancel any pending invitations
       try {
         const invitationsResponse = await octokit?.rest.repos.listInvitations({
-          owner: siteConfig.repo.owner,
-          repo: siteConfig.repo.name,
+          owner: siteConfig.deliveryRepo.owner,
+          repo: siteConfig.deliveryRepo.name,
         });
 
         const pendingInvitation = invitationsResponse?.data?.find(
@@ -382,8 +402,8 @@ export async function revokeGitHubAccess(userId: string) {
           });
 
           await octokit?.rest.repos.deleteInvitation({
-            owner: siteConfig.repo.owner,
-            repo: siteConfig.repo.name,
+            owner: siteConfig.deliveryRepo.owner,
+            repo: siteConfig.deliveryRepo.name,
             invitation_id: pendingInvitation.id,
           });
 
@@ -402,8 +422,8 @@ export async function revokeGitHubAccess(userId: string) {
 
       // Remove user as collaborator using admin token (for users who accepted)
       const response = await octokit?.rest.repos.removeCollaborator({
-        owner: siteConfig.repo.owner,
-        repo: siteConfig.repo.name,
+        owner: siteConfig.deliveryRepo.owner,
+        repo: siteConfig.deliveryRepo.name,
         username: user.githubUsername,
       });
 
@@ -472,8 +492,8 @@ async function checkActiveDeployments(githubUsername: string): Promise<boolean> 
 
     // Check deployments
     const { data: deployments } = await octokit.rest.repos.listDeployments({
-      owner: siteConfig.repo.owner,
-      repo: siteConfig.repo.name,
+      owner: siteConfig.deliveryRepo.owner,
+      repo: siteConfig.deliveryRepo.name,
       per_page: 100,
     });
 
@@ -538,6 +558,8 @@ export async function checkGitHubUsername(username: string): Promise<boolean> {
 }
 
 // Cache the star count for 5 minutes to avoid hitting GitHub's rate limits
+// Stars are a marketing number, so this one defaults to the PUBLIC repo. A
+// private repo's star count is 0 to everyone who is not a collaborator.
 export const getRepoStars = cache(
   async ({
     owner = siteConfig.repo.owner,
@@ -622,8 +644,8 @@ export async function getCollaboratorDetails(username: string): Promise<GitHubPr
   try {
     // Get collaborator permission level
     const collaboratorResponse = await octokit?.rest.repos.getCollaboratorPermissionLevel({
-      owner: siteConfig.repo.owner,
-      repo: siteConfig.repo.name,
+      owner: siteConfig.deliveryRepo.owner,
+      repo: siteConfig.deliveryRepo.name,
       username,
     });
     const collaborator = collaboratorResponse?.data;
