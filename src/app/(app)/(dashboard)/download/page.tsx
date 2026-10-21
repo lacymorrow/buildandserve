@@ -29,6 +29,10 @@ import { SEARCH_PARAM_KEYS } from "@/config/search-param-keys";
 import { siteConfig } from "@/config/site-config";
 import { cn } from "@/lib/utils";
 import { auth } from "@/server/auth";
+import {
+  getRepoAccessStatus,
+  type RepoAccessStatus,
+} from "@/server/services/github/github-service";
 import { getGitHubConnectionStatus } from "@/server/services/github/github-token-service";
 import { PaymentService } from "@/server/services/payment-service";
 
@@ -65,6 +69,7 @@ interface DownloadState {
   isAuthenticated: boolean;
   hasPurchased: boolean;
   hasGitHubConnection: boolean;
+  repoAccess: RepoAccessStatus;
   githubUsername?: string | null;
   userEmail?: string;
 }
@@ -78,12 +83,21 @@ export default async function DownloadPage() {
     ? await getGitHubConnectionStatus(session.user.id)
     : { isConnected: false, username: null };
 
+  // Only buyers can see the GitHub access card at all, so nobody else pays for
+  // these calls. An OAuth link is not proof the collaborator grant landed, so
+  // the card asks GitHub what access the user really has (LAC-5194).
+  const repoAccess: RepoAccessStatus =
+    hasPurchased && gitHubStatus.isConnected && gitHubStatus.username
+      ? await getRepoAccessStatus(gitHubStatus.username)
+      : "none";
+
   const downloadState: DownloadState = {
     isAuthenticated: !!session?.user,
     hasPurchased,
     hasGitHubConnection: gitHubStatus.isConnected,
-    githubUsername: gitHubStatus.username,
+    repoAccess,
     userEmail: session?.user?.email ?? undefined,
+    githubUsername: gitHubStatus.username,
   };
 
   return (
@@ -247,7 +261,8 @@ function DirectDownloadCard({ downloadState }: { downloadState: DownloadState })
 }
 
 function GitHubAccessCard({ downloadState }: { downloadState: DownloadState }) {
-  const { isAuthenticated, hasPurchased, hasGitHubConnection, githubUsername } = downloadState;
+  const { isAuthenticated, hasPurchased, hasGitHubConnection, githubUsername, repoAccess } =
+    downloadState;
   const isEnabled = isAuthenticated && hasPurchased;
 
   return (
@@ -258,7 +273,8 @@ function GitHubAccessCard({ downloadState }: { downloadState: DownloadState }) {
             <GitBranchIcon className="h-5 w-5" />
             GitHub Access
           </CardTitle>
-          {hasGitHubConnection && <Badge variant="outline">Connected</Badge>}
+          {repoAccess === "granted" && <Badge variant="outline">Access granted</Badge>}
+          {repoAccess === "pending" && <Badge variant="secondary">Invite sent</Badge>}
         </div>
         <CardDescription>
           Connect your GitHub account to clone the repository directly and get automatic updates.
@@ -294,7 +310,7 @@ function GitHubAccessCard({ downloadState }: { downloadState: DownloadState }) {
               Connect GitHub
             </Button>
           )}
-          {hasGitHubConnection && isEnabled && (
+          {isEnabled && repoAccess === "granted" && (
             <Alert>
               <InfoIcon className="h-4 w-4" />
               <AlertDescription>
@@ -309,6 +325,30 @@ function GitHubAccessCard({ downloadState }: { downloadState: DownloadState }) {
               </AlertDescription>
             </Alert>
           )}
+          {isEnabled && repoAccess === "pending" && (
+            <Alert>
+              <InfoIcon className="h-4 w-4" />
+              <AlertDescription>
+                We invited {githubUsername} to the repository. Accept the invite from your GitHub
+                notifications and this page will show your access.
+              </AlertDescription>
+            </Alert>
+          )}
+          {isEnabled &&
+            hasGitHubConnection &&
+            (repoAccess === "none" || repoAccess === "unavailable") && (
+              <Alert variant="destructive">
+                <XCircleIcon className="h-4 w-4" />
+                <AlertDescription>
+                  We could not confirm repository access for {githubUsername}. Your purchase is
+                  recorded and nothing is lost.{" "}
+                  <Link href={routes.contact} className="underline">
+                    Contact support
+                  </Link>{" "}
+                  and we will add you by hand.
+                </AlertDescription>
+              </Alert>
+            )}
         </div>
       </CardFooter>
     </Card>

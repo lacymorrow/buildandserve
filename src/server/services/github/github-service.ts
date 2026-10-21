@@ -70,6 +70,39 @@ const isGitHubServiceEnabled = (): boolean => {
 };
 // ----------------------------------------------------
 
+/**
+ * True when GitHub rejected the server's own GITHUB_ACCESS_TOKEN rather than
+ * saying something about the user we asked about.
+ *
+ * A dead or revoked admin token answers every call with 401 "Bad credentials",
+ * and a token whose scopes were narrowed answers with 403. Both mean nothing
+ * this service does can succeed until the credential is replaced, so they must
+ * never be read as "that user is not a collaborator yet" (LAC-5194: the prod
+ * token was 401 for an unknown stretch and every grant no-opped in silence).
+ */
+export const isGitHubCredentialRejected = (error: unknown): boolean => {
+  const status = (error as { status?: number } | null)?.status;
+  const message = error instanceof Error ? error.message.toLowerCase() : "";
+
+  // GitHub answers a primary or secondary rate limit with 403 as well, and that
+  // is a healthy credential being told to slow down. Rotating the token would
+  // not fix it and the operator message would send someone down the wrong path.
+  if (message.includes("rate limit") || message.includes("abuse detection")) return false;
+
+  if (status === 401 || status === 403) return true;
+  return message.includes("bad credentials");
+};
+
+/**
+ * What the server can actually prove about a user's access to the delivery repo.
+ *
+ * - `granted`   the user is a collaborator now
+ * - `pending`   an invitation is waiting for them to accept
+ * - `none`      no access and no invitation
+ * - `unavailable` we could not check, because our own credential was rejected
+ */
+export type RepoAccessStatus = "granted" | "pending" | "none" | "unavailable";
+
 interface GitHubAccessParams {
   githubUsername: string;
 }
@@ -206,10 +239,79 @@ export async function grantGitHubAccess({ githubUsername }: GitHubAccessParams) 
     logger.error("Error granting GitHub access", {
       error,
       githubUsername,
+      // Callers swallow this error to keep sign-in alive, so the reason is the
+      // only thing left to grep for. "credential_rejected" means GITHUB_ACCESS_TOKEN
+      // needs rotating and no grant can succeed until it is.
+      reason: isGitHubCredentialRejected(error) ? "credential_rejected" : "grant_failed",
       errorMessage: error instanceof Error ? error.message : "Unknown error",
       errorStack: error instanceof Error ? error.stack : undefined,
     });
     throw error;
+  }
+}
+
+/**
+ * Checks what access a GitHub user really has to the delivery repo.
+ *
+ * The buyer-facing download page used to infer repo access from the presence of
+ * an OAuth link, which is a different fact entirely: the OAuth link exists as
+ * soon as the user signs in with GitHub, whether or not the collaborator grant
+ * landed. This asks GitHub instead, and reports `unavailable` rather than
+ * guessing when our own credential is the thing that failed.
+ */
+export async function getRepoAccessStatus(githubUsername: string): Promise<RepoAccessStatus> {
+  if (!isGitHubServiceEnabled() || !githubUsername) {
+    return "unavailable";
+  }
+
+  const repo = { owner: siteConfig.repo.owner, repo: siteConfig.repo.name };
+
+  try {
+    const response = await octokit?.rest.repos.getCollaboratorPermissionLevel({
+      ...repo,
+      username: githubUsername,
+    });
+    const permission = response?.data?.permission;
+
+    if (permission === "admin" || permission === "write" || permission === "read") {
+      return "granted";
+    }
+  } catch (error) {
+    if (isGitHubCredentialRejected(error)) {
+      logger.error("Cannot confirm repository access: GitHub rejected our credential", {
+        githubUsername,
+        reason: "credential_rejected",
+        errorMessage: error instanceof Error ? error.message : "Unknown error",
+      });
+      return "unavailable";
+    }
+    // Anything else (404 for a non-collaborator included) falls through to the
+    // invitation check, which is the only way to tell "invited" from "nothing".
+    logger.info("User is not a collaborator, checking for a pending invitation", {
+      githubUsername,
+    });
+  }
+
+  try {
+    const invitations = await octokit?.rest.repos.listInvitations(repo);
+    const invited = invitations?.data?.some(
+      (invitation) => invitation.invitee?.login?.toLowerCase() === githubUsername.toLowerCase()
+    );
+    return invited ? "pending" : "none";
+  } catch (error) {
+    if (isGitHubCredentialRejected(error)) {
+      logger.error("Cannot list repository invitations: GitHub rejected our credential", {
+        githubUsername,
+        reason: "credential_rejected",
+        errorMessage: error instanceof Error ? error.message : "Unknown error",
+      });
+      return "unavailable";
+    }
+    logger.warn("Failed to list repository invitations", {
+      githubUsername,
+      errorMessage: error instanceof Error ? error.message : "Unknown error",
+    });
+    return "unavailable";
   }
 }
 

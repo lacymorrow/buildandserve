@@ -10,6 +10,7 @@ import { users } from "@/server/db/schema";
 import { isAdmin } from "@/server/services/admin-service";
 import {
   grantGitHubAccess,
+  isGitHubCredentialRejected,
   pendingCollaboratorEmail,
 } from "@/server/services/github/github-service";
 import { userService } from "@/server/services/user-service";
@@ -211,11 +212,22 @@ export const authOptions: NextAuthConfig = {
                 githubUsername,
               });
             } catch (grantError) {
+              const credentialRejected = isGitHubCredentialRejected(grantError);
               logger.error("Failed to grant GitHub repository access", {
                 userId: targetUserId,
                 githubUsername,
+                // credential_rejected means GITHUB_ACCESS_TOKEN is dead and no
+                // buyer can be granted access until it is rotated. Blocking
+                // sign-in on it would be worse than letting them in, so the
+                // download page reports the real state instead (LAC-5194).
+                reason: credentialRejected ? "credential_rejected" : "grant_failed",
                 error: grantError instanceof Error ? grantError.message : "Unknown error",
               });
+              if (credentialRejected) {
+                logger.error(
+                  "GITHUB_ACCESS_TOKEN was rejected by GitHub; repository access grants are failing for every user until it is rotated"
+                );
+              }
               // Don't fail sign-in if repo access fails
             }
           } catch (error) {

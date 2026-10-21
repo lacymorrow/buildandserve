@@ -6,6 +6,7 @@ import { users } from "@/server/db/schema";
 import { isAdmin } from "@/server/services/admin-service";
 import {
   grantGitHubAccess,
+  isGitHubCredentialRejected,
   pendingCollaboratorEmail,
   revokeGitHubAccess,
 } from "@/server/services/github/github-service";
@@ -83,12 +84,14 @@ export async function addCollaboratorAction(githubUsername: string) {
   } catch (error) {
     console.error("Failed to add collaborator:", error);
     const message = error instanceof Error ? error.message : "Unknown error occurred";
-    const isBadCredentials =
-      message.toLowerCase().includes("bad credentials") || message.includes("401");
     return {
       success: false,
-      error: isBadCredentials
-        ? "Bad credentials — check that GITHUB_ACCESS_TOKEN is set and has the 'repo' scope."
+      // The old copy here told the next operator to mint a classic PAT with
+      // blanket `repo` scope, which is read and write on every file of every
+      // repo that token can see. Inviting a collaborator needs far less than
+      // that, so say what it actually needs (LAC-5194).
+      error: isGitHubCredentialRejected(error)
+        ? "GitHub rejected GITHUB_ACCESS_TOKEN. Rotate it as a fine-grained token scoped to this repository only, with Administration: Read and write. Metadata: Read is added automatically; nothing else is needed."
         : message,
     };
   }
