@@ -36,13 +36,23 @@ Vercel runs the same `build` your machine runs. There used to be a separate `bui
 
 `generate` is also the `postinstall` step, so a fresh clone can run `dev` or `typecheck` without a build first. The heap cap lives in the `build` script rather than a Vercel environment variable, which keeps it scoped to the build and visible in the repo — `NODE_OPTIONS` set as a project env var would also apply to every serverless function at runtime. Shipkit's dependency graph (Payload CMS, Builder.io, MDX pipeline) can exceed the default heap, which surfaces as an OOM kill or a silent exit code 137.
 
-Keep the cap well under the container's 8GB. Turbopack's native allocations are not counted against the V8 heap, so a generous cap starves them: at 6144 the production build was SIGKILLed by the container OOM killer with no `JavaScript heap out of memory` line, because V8 had not yet collected. 4096 leaves enough headroom.
+Keep the cap well under the container's 8GB. Turbopack's native allocations are not counted against the V8 heap, so a generous cap starves them: at 6144 the production build was SIGKILLed by the container OOM killer with no `JavaScript heap out of memory` line, because V8 had not yet collected.
 
-Only the production target hits that ceiling, since production enables more features and prerenders more pages. Preview builds pass at caps that production dies on, so validate any change to the cap against production env without touching the live alias:
+**Lowering the cap did not fix it, and tuning it further is wasted work.** 4096 shipped on 2026-10-20 (`d092b787`), and a build containing that commit (`873f204d`) was OOM-SIGKILLed an hour later. 6144, uncapped and 4096 have all failed. Across 2026-10-20 this project failed 21 of 58 completed builds, production and preview alike, and every one reported `errorCode: out_of_memory` at `buildStep`. A heap cap cannot bound a native allocator, so the wall is the 8GB builder and not the flag. The one untried lever is the build machine size (`buildMachineType`), which is a spend decision. Tracked on LAC-5214.
+
+So treat a failed build as the infrastructure until the error code says otherwise, and read that code before you read the diff:
+
+```bash
+vercel inspect <deployment-url>   # errorCode: out_of_memory -> redeploy, do not debug
+```
+
+Validate any build change against the production target, which enables more features and prerenders more pages than a preview, without touching the live alias:
 
 ```bash
 vercel deploy --prod --skip-domain --force
 ```
+
+At this failure rate a single green run proves nothing. Expect to repeat it before you believe it.
 
 A drift test (`tests/unit/config/build-scripts.test.ts`) asserts that `vercel.json` points at `build`, that `build` calls `generate`, and that no second build script exists.
 

@@ -67,5 +67,5 @@ Run multiple Shipkit instances on different paths under one domain. See the [Mul
 | ------------------- | ------------------------------------------------------- |
 | Build fails         | Check env vars are set, run `bun run typecheck` locally |
 | DB connection error | Verify `DATABASE_URL`, check IP allowlists              |
-| OOM during build    | Heap is already capped at 6GB in `build`; trim imports  |
+| OOM during build    | Redeploy first, then trim imports. Don't raise the cap  |
 | Stale features      | Env vars are build-time — redeploy after changes        |
