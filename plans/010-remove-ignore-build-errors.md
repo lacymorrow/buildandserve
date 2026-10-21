@@ -8,6 +8,11 @@
 
 ## Status
 
+- **Done**: 2026-10-21, LAC-2368. The baseline error count was **0**, so the
+  plan took its "0 errors → jump to Step 5" branch: no type fixes, no
+  `@ts-expect-error` annotations, just the flag removal plus a regression test
+  (`tests/node/next-config-typecheck.test.ts`) so it cannot come back. The MED
+  risk below was written on 2026-06-11 and had expired by the time this ran.
 - **Priority**: P2
 - **Effort**: M (depends on how many errors surface)
 - **Risk**: MED (some errors may be hiding real bugs)

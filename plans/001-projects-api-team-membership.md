@@ -97,9 +97,10 @@ For a _read_ (GET) we only need membership, not a particular role.
 | Tests     | `bun run test -- tests/unit/server/services/project`                                        | all pass; new tests pass          |
 | Lint      | `bun run lint:biome -- src/app/\(app\)/api/projects src/server/services/project-service.ts` | exit 0 on touched files           |
 
-Baseline note: the repo currently builds with `typescript.ignoreBuildErrors:
-true` (see plan 010). For this plan, treat "no _new_ type errors introduced
-by your changes" as the bar.
+Baseline note: this used to read "the repo builds with
+`typescript.ignoreBuildErrors: true`, so treat 'no _new_ type errors' as the
+bar." Plan 010 removed that flag on 2026-10-21, so the bar is now the stricter
+one: `bun run typecheck` exits 0 and `next build` fails on any type error.
 
 ## Scope
 

@@ -202,14 +202,11 @@ const nextConfig: NextConfig = {
    */
   productionBrowserSourceMaps: false,
 
-  typescript: {
-    /*
-	  !! WARNING !!
-	  * Dangerously allow production builds to successfully complete even if
-	  * your project has type errors.
-	*/
-    ignoreBuildErrors: true,
-  },
+  /*
+   * No `typescript.ignoreBuildErrors` here on purpose. The build type-checks,
+   * and a type error must fail `next build` rather than ship. Covered by
+   * tests/node/next-config-typecheck.test.ts.
+   */
 
   // Configure `pageExtensions` to include markdown and MDX files
   pageExtensions: ["js", "jsx", "md", "mdx", "ts", "tsx"],
