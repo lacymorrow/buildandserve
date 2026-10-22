@@ -240,6 +240,11 @@ const nextConfig: NextConfig = {
     // runtime behind webpackIgnore/turbopackIgnore; this keeps output tracing
     // shipping the package instead of trying to bundle it.
     "evlog",
+    // esbuild ships a platform-specific binary and loads it through node:child_process.
+    // src/app/serwist/[path]/route.ts calls it to compile the service worker, so it has
+    // to stay external. This is what @serwist/turbopack's withSerwist() would add.
+    "esbuild",
+    "esbuild-wasm",
   ],
 
   // Compile this app's components with the React Compiler (auto-memoization).

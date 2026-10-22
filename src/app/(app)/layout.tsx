@@ -1,3 +1,4 @@
+import { SerwistProvider } from "@serwist/turbopack/react";
 import type { Metadata, Viewport } from "next";
 import type React from "react";
 import { Fragment, Suspense } from "react";
@@ -13,6 +14,7 @@ import {
   headLinkHints,
   viewport as sharedViewport,
 } from "@/config/metadata";
+import { isPwaEnabled, PWA_SW_URL } from "@/config/pwa-config";
 import { siteConfig } from "@/config/site-config";
 import { env } from "@/env";
 
@@ -131,6 +133,9 @@ export default function Layout({
       <body
         className={`${fontSans.variable} ${fontSerif.variable} min-h-screen font-sans antialiased`}
       >
+        {/* Registers the Serwist service worker when the PWA feature is on (LAC-3631) */}
+        {isPwaEnabled() && <SerwistProvider swUrl={PWA_SW_URL} />}
+
         <AppRouterLayout>
           <main>{children}</main>
 

@@ -1,7 +1,7 @@
 {
   "generated": {
     "biome": "2.5.13",
-    "at": "2026-10-21"
+    "at": "2026-10-22"
   },
   "rules": {
     "deserialize": 1,
@@ -19,7 +19,7 @@
     "lint/style/useConst": 20,
     "lint/suspicious/noConsole": 1,
     "lint/suspicious/noDocumentCookie": 5,
-    "lint/suspicious/noExplicitAny": 285,
+    "lint/suspicious/noExplicitAny": 284,
     "lint/suspicious/noTemplateCurlyInString": 1,
     "suppressions/incorrect": 1,
     "suppressions/unused": 34

@@ -36,6 +36,7 @@ A note on tags, because Shipkit is a framework other sites fork from and the tag
 - Playwright runs against a production build instead of the dev server, which catches prerender failures the dev server hides (LAC-2687).
 - CI consolidates: 19 workflows become 10, the standalone `e2e.yml` folds into the `test-e2e` job, GitHub Actions move from v4 to v6 for Node 24, workflow shell inputs are quoted against injection, and heap limits rise for the jobs that were running out of memory (LAC-2670, LAC-2672, LAC-2964, LAC-3408).
 - The docs say Next.js 16 everywhere instead of 15, and the Vercel guide covers downstream deployment patterns (LAC-2699).
+- The PWA feature produces a service worker again. `next-pwa` only ever ran as a webpack plugin, so once builds moved to `next build --turbopack` the on-by-default PWA flag quietly shipped nothing, and `withPWAConfig` was never wired into `next.config.ts` to begin with. `@serwist/turbopack` replaces it: the worker source lives at `src/app/sw.ts` and a route handler compiles and serves it at `/serwist/sw.js` with esbuild. `DISABLE_PWA` is still the only kill switch, and with it set the route compiles nothing and answers 404. A downstream site that customised `src/config/nextjs/with-pwa.ts`, which is deleted, configures Serwist in the route handler instead (LAC-3631).
 
 ### Removed
 
