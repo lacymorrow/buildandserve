@@ -567,6 +567,11 @@
           "target": "~/src/lib/builder-io/builder-io.tsx"
         },
         {
+          "path": "src/lib/builder-io/builder-content.tsx",
+          "type": "registry:component",
+          "target": "~/src/lib/builder-io/builder-content.tsx"
+        },
+        {
           "path": "src/builder-registry.ts",
           "type": "registry:lib",
           "target": "~/src/builder-registry.ts"
