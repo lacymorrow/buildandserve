@@ -20,7 +20,6 @@ import {
 import { clerkSignIn, clerkSignOut, getClerkSession } from "@/server/clerk/facade";
 import { db } from "@/server/db";
 import { accounts, sessions, users, verificationTokens } from "@/server/db/schema";
-import type { UserRole } from "@/types/user";
 
 /**
  * Module augmentation for `next-auth` types. Allows us to add custom properties to the `session`
@@ -157,13 +156,23 @@ const update = (async (...args: Parameters<NextAuthUpdate>) => {
   return (nextAuthUpdate as NextAuthUpdate)(...args);
 }) as NextAuthUpdate;
 
+/**
+ * `auth()` answers one question: is there a signed-in user. It deliberately has
+ * no `role` option, because a role option here used to be accepted and never
+ * enforced, so `auth({ protect: true, role: "admin" })` read like a gate and
+ * passed every signed-in user.
+ *
+ * Authorization lives in one place instead: `isAdmin()` in
+ * `@/server/services/admin-service` for admin gates, and `RBACService` in
+ * `@/server/services/rbac` for permission keys. Gate inside the route, after
+ * `auth()` has told you who the caller is.
+ */
 interface AuthProps {
   errorCode?: string;
   nextUrl?: string;
   protect?: boolean;
   redirect?: boolean;
   redirectTo?: string;
-  role?: UserRole;
 }
 type ProtectedSession = Session & { user: NonNullable<Session["user"]> };
 
@@ -212,11 +221,6 @@ async function authWithOptions(props?: AuthProps) {
   if (protect && !session?.user?.id) {
     return handleRedirect(errorCode ?? STATUS_CODES.AUTH.code);
   }
-
-  // TODO: RBAC
-  // if (role && session?.user?.role !== role) {
-  //   return handleRedirect(errorCode ?? STATUS_CODES.AUTH_ROLE.code); // TODO: We shouldn't sign them out
-  // }
 
   return session;
 }
