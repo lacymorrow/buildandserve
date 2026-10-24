@@ -176,15 +176,43 @@ interface AuthProps {
 }
 type ProtectedSession = Session & { user: NonNullable<Session["user"]> };
 
+/**
+ * Resolve the active provider's session, memoized for the life of one server
+ * render.
+ *
+ * The memo takes no arguments on purpose. React's cache() keys a call on its
+ * arguments, and an object argument is keyed by reference through a WeakMap, so
+ * `cache(authWithOptions)` could never hit: every callsite writes its options
+ * as a fresh inline literal. Arity splits too, which means a page that calls
+ * both `auth()` and `auth({ protect: true })` would land on two different cache
+ * nodes even with a stable reference.
+ *
+ * Keying on flat primitives would fix the WeakMap half of that and still leave
+ * the arity split, and it would key on options this function does not read. The
+ * session lookup depends on nothing but the request, so the honest key is no
+ * key: one cache node per render, shared by every callsite whatever it passes.
+ * That makes the protect/redirect logic in authWithOptions pure and cheap, and
+ * it is deliberately left out of the memo, since a memoized redirect would be
+ * replayed for callers that asked for different options.
+ *
+ * Outside a server render (route handlers, scripts, tests) React's cache()
+ * degrades to a plain call, so correctness never depends on the memo.
+ */
+const getActiveSession = cache(async (): Promise<Session | null> => {
+  if (isClerkActive()) {
+    return getClerkSession();
+  }
+  if (isBetterAuthActive()) {
+    return getBetterAuthSession();
+  }
+  return nextAuthAuth();
+});
+
 // Overloads and implementation for authWithOptions
 function authWithOptions(props: { protect: true } & AuthProps): Promise<ProtectedSession>;
 function authWithOptions(props?: AuthProps): Promise<Session | null>;
 async function authWithOptions(props?: AuthProps) {
-  const session = isClerkActive()
-    ? await getClerkSession()
-    : isBetterAuthActive()
-      ? await getBetterAuthSession()
-      : await nextAuthAuth();
+  const session = await getActiveSession();
   const { errorCode, redirect: shouldRedirect, nextUrl } = props ?? {};
 
   // Route protected
@@ -225,11 +253,16 @@ async function authWithOptions(props?: AuthProps) {
   return session;
 }
 
-const cachedAuth = cache(authWithOptions);
-
 export {
-  // authWithOptions as auth,
-  cachedAuth as auth,
+  // The memo lives on getActiveSession above, not here. Do not wrap this
+  // function in cache(). It would memoize the protect/redirect decision along
+  // with the session, so a caller passing different options would be served
+  // another caller's redirect. It also cannot hit for any callsite that passes
+  // options, because cache() keys an object argument by reference and those
+  // callsites write a fresh literal. (It did hit for the bare auth() callsites,
+  // which pass no argument and so share the root cache node. getActiveSession
+  // now covers those and the option-passing ones from the same entry.)
+  authWithOptions as auth,
   handlers,
   signIn,
   signOut,
