@@ -35,6 +35,14 @@ import {
   type ProductData,
 } from "@/server/providers";
 
+/*
+ * How many users to resolve provider status for at once in
+ * getUsersWithPayments. Each user costs 2 provider calls per enabled provider,
+ * so this caps in-flight requests at USER_PAYMENT_CONCURRENCY x providers x 2
+ * rather than scaling with the size of the user table.
+ */
+const USER_PAYMENT_CONCURRENCY = 10;
+
 // Define PaymentData interface for frontend use
 export interface PaymentData {
   id: string;
@@ -651,13 +659,27 @@ const PaymentService = {
    */
   async getPaymentsWithUsers(): Promise<PaymentData[]> {
     const combinedPayments = new Map<string, PaymentData>();
-    let allUsers: (typeof users.$inferSelect)[] = [];
+    /*
+     * Users are looked up twice below: by id for DB payments, and by email for
+     * provider orders. Index both ways up front so each lookup is O(1) instead
+     * of a linear scan per payment/order (the N+1 this method used to have).
+     */
+    let usersById = new Map<string, typeof users.$inferSelect>();
+    let usersByEmail = new Map<string, typeof users.$inferSelect>();
 
     try {
       // Use safeDbExecute to handle database unavailability
       const dbPaymentsData = await safeDbExecute(async (db) => {
         // Get all users from the database
-        allUsers = await db.select().from(users);
+        const allUsers = await db.select().from(users);
+        usersById = new Map(allUsers.map((u) => [u.id, u]));
+        usersByEmail = new Map();
+        for (const user of allUsers) {
+          if (!user.email) continue;
+          const key = user.email.toLowerCase();
+          // First writer wins, matching the Array.find() this replaced.
+          if (!usersByEmail.has(key)) usersByEmail.set(key, user);
+        }
 
         // Get all payments from the database
         const dbPayments = await db.select().from(payments);
@@ -667,7 +689,7 @@ const PaymentService = {
         const dbPaymentsMap = new Map<string, PaymentData>();
 
         for (const payment of dbPayments) {
-          const user = allUsers.find((u) => u.id === payment.userId);
+          const user = payment.userId ? usersById.get(payment.userId) : undefined;
           let productName = "Unknown Product";
           let variantName: string | null = null;
           let isFreeProduct = payment.isFreeProduct ?? false;
@@ -788,9 +810,9 @@ const PaymentService = {
               }
             } else {
               // Add new entry from API (not found in DB)
-              const user = allUsers.find(
-                (u) => u.email?.toLowerCase() === order.userEmail?.toLowerCase()
-              );
+              const user = order.userEmail
+                ? usersByEmail.get(order.userEmail.toLowerCase())
+                : undefined;
               /*
                * Handle free vs discounted products correctly:
                * - Free products: Never went through payment processing
@@ -876,17 +898,38 @@ const PaymentService = {
         // Get all payments
         const allPayments = await db.select().from(payments);
 
-        // Map users to UserData format
-        const userData: UserData[] = [];
+        /*
+         * Bucket payments by owner in one pass. The previous version ran
+         * allPayments.filter() once per user, which is O(users x payments) and
+         * was the dominant cost on this admin route.
+         */
+        const paymentsByUserId = new Map<string, (typeof allPayments)[number][]>();
+        for (const payment of allPayments) {
+          if (!payment.userId) continue;
+          const bucket = paymentsByUserId.get(payment.userId);
+          if (bucket) {
+            bucket.push(payment);
+          } else {
+            paymentsByUserId.set(payment.userId, [payment]);
+          }
+        }
+        for (const bucket of paymentsByUserId.values()) {
+          // Newest first.
+          bucket.sort(
+            (a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+        }
 
-        for (const user of allUsers) {
-          // Get payments for this user
-          const userPayments = allPayments.filter((payment) => payment.userId === user.id);
+        /*
+         * Provider lookups are network-bound and were previously awaited one
+         * user at a time. Run a bounded number of users concurrently instead:
+         * unbounded Promise.all over every user would open
+         * users x providers x 2 requests at once and trip provider rate limits.
+         */
+        const providers = getEnabledProviders();
 
-          // Sort payments by date (newest first)
-          userPayments.sort((a: any, b: any) => {
-            return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-          });
+        const buildUserData = async (user: (typeof allUsers)[number]): Promise<UserData> => {
+          const userPayments = paymentsByUserId.get(user.id) ?? [];
 
           // Map payments to Purchase format
           const purchases: Purchase[] = userPayments.map((payment: any) => {
@@ -930,49 +973,35 @@ const PaymentService = {
             };
           });
 
-          // Check payment status from all payment providers
-          const providers = getEnabledProviders();
+          // Check payment status from all payment providers, in parallel per user
+          const statusResults = await Promise.all(
+            providers.map(async (provider) => {
+              try {
+                const [paymentStatus, subscriptionStatus] = await Promise.all([
+                  provider.getPaymentStatus(user.id),
+                  provider.hasUserActiveSubscription(user.id),
+                ]);
+                return { provider: provider.id, paymentStatus, subscriptionStatus };
+              } catch (error) {
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                logger.error(`Error checking ${provider.name} payment status:`, {
+                  userId: user.id,
+                  error: errorMessage,
+                });
+                return { provider: provider.id, paymentStatus: false, subscriptionStatus: false };
+              }
+            })
+          );
+
           const providerStatuses: Record<string, boolean> = {};
           let hasPaid = false;
           let hasActiveSubscription = false;
 
-          // Check each provider in parallel
-          const statusPromises = providers.map(async (provider) => {
-            try {
-              const paymentStatus = await provider.getPaymentStatus(user.id);
-              const subscriptionStatus = await provider.hasUserActiveSubscription(user.id);
-
-              providerStatuses[provider.id] = paymentStatus;
-
-              if (paymentStatus) {
-                hasPaid = true;
-              }
-
-              if (subscriptionStatus) {
-                hasActiveSubscription = true;
-              }
-
-              return {
-                provider: provider.id,
-                paymentStatus,
-                subscriptionStatus,
-              };
-            } catch (error) {
-              const errorMessage = error instanceof Error ? error.message : String(error);
-              logger.error(`Error checking ${provider.name} payment status:`, {
-                userId: user.id,
-                error: errorMessage,
-              });
-              return {
-                provider: provider.id,
-                paymentStatus: false,
-                subscriptionStatus: false,
-                error: errorMessage,
-              };
-            }
-          });
-
-          await Promise.all(statusPromises);
+          for (const result of statusResults) {
+            providerStatuses[result.provider] = result.paymentStatus;
+            if (result.paymentStatus) hasPaid = true;
+            if (result.subscriptionStatus) hasActiveSubscription = true;
+          }
 
           const hadSubscription = user.metadata
             ? (JSON.parse(user.metadata)?.hadSubscription ?? false)
@@ -984,8 +1013,7 @@ const PaymentService = {
               ? new Date(userPayments[0].createdAt)
               : null;
 
-          // Create user data object
-          userData.push({
+          return {
             id: user.id,
             email: user.email || "",
             name: user.name,
@@ -999,7 +1027,13 @@ const PaymentService = {
             totalPurchases: userPayments.length,
             purchases,
             providerStatuses,
-          });
+          };
+        };
+
+        const userData: UserData[] = [];
+        for (let i = 0; i < allUsers.length; i += USER_PAYMENT_CONCURRENCY) {
+          const batch = allUsers.slice(i, i + USER_PAYMENT_CONCURRENCY);
+          userData.push(...(await Promise.all(batch.map(buildUserData))));
         }
 
         return userData;

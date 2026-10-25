@@ -27,7 +27,7 @@ fixes can land with confidence.
 | 004 | Payment-webhook idempotency — unique constraint + tx                         | P1       | M      | correctness (money)       | [#225](https://github.com/lacymorrow/shipkit/issues/225) | ⬜ todo    |
 | 005 | Temporary links — one-time use, stop extending expiry on read                | P1       | S      | security (replay)         | [#226](https://github.com/lacymorrow/shipkit/issues/226) | ⬜ todo    |
 | 006 | Add DB indexes on hot foreign-key columns                                    | P2       | S      | performance               | [#227](https://github.com/lacymorrow/shipkit/issues/227) | ⬜ todo    |
-| 007 | Payment service — fix N+1 in `getUsersWithPayments` / `getPaymentsWithUsers` | P2       | M      | performance               | [#228](https://github.com/lacymorrow/shipkit/issues/228) | ⬜ todo    |
+| 007 | Payment service — fix N+1 in `getUsersWithPayments` / `getPaymentsWithUsers` | P2       | M      | performance               | [#228](https://github.com/lacymorrow/shipkit/issues/228) | ✅ done    |
 | 010 | Remove `typescript.ignoreBuildErrors: true` from `next.config.ts`            | P2       | M      | dx / correctness          | [#231](https://github.com/lacymorrow/shipkit/issues/231) | ✅ done    |
 | 016 | Direction spike — finish or retire server-actions-for-data-fetching cleanup  | P2       | L      | direction                 | [#237](https://github.com/lacymorrow/shipkit/issues/237) | ⬜ todo    |
 | 011 | Memoize `isAdmin()` per request                                              | P3       | S      | performance               | [#232](https://github.com/lacymorrow/shipkit/issues/232) | ⬜ todo    |

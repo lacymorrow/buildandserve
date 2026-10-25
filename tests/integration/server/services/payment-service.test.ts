@@ -2,11 +2,13 @@
  * Characterization tests for payment-service against the live Testcontainers
  * DB. The provider-side paths (Lemon Squeezy / Stripe / Polar) aren't
  * configured in the test env, so this suite focuses on the DB layer:
- * persistence, idempotency, metadata fallbacks, and the joins that plan
- * 007 (N+1 refactor) will rewrite.
+ * persistence, idempotency, metadata fallbacks, and the in-memory joins.
  *
- * These tests are the SPEC for plans 002 / 004 / 007 — when those land,
- * change a test in the same PR; never silently delete one.
+ * These tests are the SPEC for plans 002 / 004 — when those land, change a
+ * test in the same PR; never silently delete one. Plan 007 (N+1 refactor)
+ * landed in LAC-2365; its per-row-scan characterization was removed there,
+ * as that test's own comment instructed. Unit-tier coverage for the Map
+ * indexes lives in tests/unit/server/services/payment-service.test.ts.
  *
  * Not covered here (deferred to Phase 4.3):
  *   - LemonSqueezy custom_data.user_id IDOR (plan 002)
@@ -422,31 +424,6 @@ describe("paymentService.getPaymentsWithUsers — DB-only branch (no providers)"
     const result = await paymentService.getPaymentsWithUsers();
     expect(result[0]?.orderId).toBe("ORDER-SORT-NEW");
     expect(result[1]?.orderId).toBe("ORDER-SORT-OLD");
-  });
-
-  it("DOCUMENTS N+1: scans every payment with a JS Array.find against allUsers — replaced by SQL JOIN in plan 007", async () => {
-    // This test pins the current behavior: `getPaymentsWithUsers` selects
-    // all users + all payments and joins in memory with allUsers.find().
-    // Plan 007 replaces this with a SQL JOIN. When that lands, this test
-    // is still valid (output unchanged) but should be DELETED in the
-    // same PR to avoid documenting an obsolete characterization.
-    await seedUser({ id: "u1", email: "u1@shipkit.test" });
-    await seedUser({ id: "u2", email: "u2@shipkit.test" });
-    await paymentService.createPayment({
-      userId: "u1",
-      orderId: "ORDER-N1-A",
-      amount: 100,
-      status: "paid",
-    });
-    await paymentService.createPayment({
-      userId: "u2",
-      orderId: "ORDER-N1-B",
-      amount: 200,
-      status: "paid",
-    });
-
-    const result = await paymentService.getPaymentsWithUsers();
-    expect(result.map((r) => r.userEmail).sort()).toEqual(["u1@shipkit.test", "u2@shipkit.test"]);
   });
 });
 
