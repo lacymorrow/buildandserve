@@ -316,6 +316,23 @@ const nextConfig: NextConfig = {
      */
     cpus: 1,
 
+    /*
+     * Turbopack writes a persistent filesystem cache into `.next/cache` on
+     * every build. Vercel collects `node_modules` plus `.next/cache` as the
+     * build cache, which came to 1.51 GB against the 1.50 GB limit of a
+     * Standard build machine, so Vercel discarded the whole thing at the end
+     * of every build: "Build cache size 1.51 GB exceeds limit of 1.50 GB.
+     * Invalidating cache." Nothing was ever restored, so this cache was
+     * written once per build and never read, and every production build
+     * reinstalled ~4.4 GB of `node_modules` from scratch.
+     *
+     * Skipping the write on Vercel only drops the half that is never read
+     * (~0.68 GB), which puts the collected cache under the limit so
+     * `node_modules` is actually reused. Local builds keep the cache, where
+     * there is no size limit (LAC-4112).
+     */
+    turbopackFileSystemCacheForBuild: process.env.VERCEL !== "1",
+
     // webpackBuildWorker: false, // Disable for low memory
     // workerThreads: false, // Disable worker threads
     // ppr: true,

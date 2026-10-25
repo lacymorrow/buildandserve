@@ -38,7 +38,14 @@ Vercel runs the same `build` your machine runs. There used to be a separate `bui
 
 Keep the cap well under the container's 8GB. Turbopack's native allocations are not counted against the V8 heap, so a generous cap starves them: at 6144 the production build was SIGKILLed by the container OOM killer with no `JavaScript heap out of memory` line, because V8 had not yet collected.
 
-**Lowering the cap did not fix it, and tuning it further is wasted work.** 4096 shipped on 2026-10-20 (`d092b787`), and a build containing that commit (`873f204d`) was OOM-SIGKILLed an hour later. 6144, uncapped and 4096 have all failed. Across 2026-10-20 this project failed 21 of 58 completed builds, production and preview alike, and every one reported `errorCode: out_of_memory` at `buildStep`. A heap cap cannot bound a native allocator, so the wall is the 8GB builder and not the flag. The one untried lever is the build machine size (`buildMachineType`), which is a spend decision. Tracked on LAC-5214.
+**Lowering the cap did not eliminate the OOM, and the cap is not a knob to twiddle.** 4096 shipped on 2026-10-20 (`d092b787`) and a build containing it (`873f204d`) was OOM-SIGKILLed an hour later. 6144, uncapped and 4096 have all produced failures.
+
+It may still have helped, and the honest answer is that we cannot tell yet. Production failed **19 of 52** builds in the three weeks before the cap landed (36.5%) and **1 of 8** after it (12.5%). That looks better, but at the old rate a run that good happens by luck about **15%** of the time, so it is not yet evidence. Twelve production builds carrying at most one failure would put it under 5%.
+
+Two consequences, and they are the point of this section:
+
+1. **Do not change the cap casually.** Each change costs a dozen production builds to evaluate, and anything less is a coin flip read as a result. That is how 6144, uncapped and 4096 each got declared fixed.
+2. **The failure is still there.** A heap cap cannot bound a native allocator, so lowering it only buys the container headroom rather than removing the ceiling. The untried lever is build machine size (`buildMachineType`), which is a spend decision. Tracked on LAC-5214.
 
 So treat a failed build as the infrastructure until the error code says otherwise, and read that code before you read the diff:
 
