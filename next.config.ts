@@ -1,4 +1,5 @@
 import path from "node:path";
+import createBundleAnalyzer from "@next/bundle-analyzer";
 import { createMDX } from "fumadocs-mdx/next";
 import type { NextConfig } from "next";
 import { buildInfo } from "@/config/build-info";
@@ -31,6 +32,29 @@ if (process.env.NODE_ENV === "development" && reactGrabConfig.enabled && reactGr
   );
 }
 
+/*
+ * Bundle analyzer.
+ *
+ * `@next/bundle-analyzer` is a webpack plugin and silently no-ops under
+ * Turbopack, so the `analyze*` scripts pass `--webpack`. For a report against
+ * the real (Turbopack) production build, use `analyze:turbo`
+ * (`next build --experimental-analyze`), which does not go through this plugin.
+ */
+const withBundleAnalyzer = createBundleAnalyzer({
+  enabled: process.env.ANALYZE === "true" || Boolean(process.env.BUNDLE_ANALYZE),
+  openAnalyzer: false,
+});
+
+/*
+ * Host for S3 user uploads, derived from the bucket that is actually
+ * configured. Replaces a `shipkit.s3.**.amazonaws.com` wildcard that allowed
+ * every bucket in every region through the image optimizer.
+ */
+const uploadBucketHostname =
+  process.env.DISABLE_S3 !== "true" && process.env.AWS_BUCKET_NAME && process.env.AWS_REGION
+    ? `${process.env.AWS_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com`
+    : undefined;
+
 /** @type {import('next').NextConfig} */
 const nextConfig: NextConfig = {
   env: {
@@ -56,26 +80,25 @@ const nextConfig: NextConfig = {
    */
   images: {
     remotePatterns: [
-      { hostname: "shipkit.io" }, // @dev: for testing
-      { hostname: "picsum.photos" }, // @dev: for testing
-      { hostname: "avatar.vercel.sh" }, // @dev: for testing
-      { hostname: "github.com" }, // @dev: for testing
-      { hostname: "images.unsplash.com" }, // @dev: for testing
-      { hostname: "2.gravatar.com" }, // @dev: for testing
-      { hostname: "avatars.githubusercontent.com" }, // @dev: github avatars
-      { hostname: "vercel.com" }, // @dev: vercel button
-      {
-        protocol: "https",
-        hostname: "**.vercel.app",
-      },
-      {
-        protocol: "https",
-        hostname: "shipkit.s3.**.amazonaws.com",
-      },
-      {
-        protocol: "https",
-        hostname: "better-auth.com",
-      },
+      // Every entry is https-only on purpose: a bare { hostname } also allows
+      // http, which lets the optimizer be used to launder plaintext fetches.
+      { protocol: "https", hostname: "shipkit.io" },
+      { protocol: "https", hostname: "avatars.githubusercontent.com" }, // github avatars
+      { protocol: "https", hostname: "github.com" }, // repo + org art
+      { protocol: "https", hostname: "vercel.com" }, // deploy button
+      { protocol: "https", hostname: "better-auth.com" }, // provider logos
+      { protocol: "https", hostname: "images.unsplash.com" }, // marketing + demo imagery
+      { protocol: "https", hostname: "picsum.photos" }, // masonry/gallery placeholders
+      { protocol: "https", hostname: "avatar.vercel.sh" }, // generated team avatars in /examples
+      // No `**.vercel.app` entry: the wildcard let any Vercel deployment on
+      // earth be proxied through our image optimizer, and every vercel.app
+      // reference in src/ is an href or a doc comment, never an <Image> src.
+      // A preview deployment serves its own assets from a relative path.
+      // User uploads, scoped to the bucket actually configured instead of
+      // `shipkit.s3.**.amazonaws.com`. Absent S3 config, no S3 host is allowed.
+      ...(uploadBucketHostname
+        ? [{ protocol: "https" as const, hostname: uploadBucketHostname }]
+        : []),
     ],
     /*
      * Enhanced Image Optimization
@@ -495,4 +518,4 @@ function scopeFumadocsToDocsDir(config: NextConfig): NextConfig {
   return config;
 }
 
-export default scopeFumadocsToDocsDir(withMDX(withPlugins(nextConfig)));
+export default withBundleAnalyzer(scopeFumadocsToDocsDir(withMDX(withPlugins(nextConfig))));
