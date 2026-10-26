@@ -2746,6 +2746,11 @@
           "target": "~/src/lib/lemonsqueezy/index.ts"
         },
         {
+          "path": "src/lib/payments/test-mode.ts",
+          "type": "registry:lib",
+          "target": "~/src/lib/payments/test-mode.ts"
+        },
+        {
           "path": "src/types/payments.ts",
           "type": "registry:lib",
           "target": "~/src/types/payments.ts"

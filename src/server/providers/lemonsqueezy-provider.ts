@@ -2,6 +2,7 @@ import { lemonSqueezySetup, listOrders, listProducts } from "@lemonsqueezy/lemon
 import { eq } from "drizzle-orm";
 import { env } from "@/env";
 import { logger } from "@/lib/logger";
+import { isTestModeOrder, orderGrantsEntitlement } from "@/lib/payments/test-mode";
 import { db } from "@/server/db";
 import { payments } from "@/server/db/schema";
 import { userService } from "../services/user-service";
@@ -76,6 +77,12 @@ export class LemonSqueezyProvider extends BasePaymentProvider {
           const attributes = order.attributes as any;
           const customData = attributes.custom_data ?? {};
 
+          // A test-mode order moved no money, so on a production deployment it
+          // is dropped before any status check can see it (LAC-4890).
+          if (!orderGrantsEntitlement(attributes)) {
+            return false;
+          }
+
           // Check if either the user ID matches or the email matches
           return (
             (typeof customData === "object" && customData?.user_id === userId) ||
@@ -120,6 +127,11 @@ export class LemonSqueezyProvider extends BasePaymentProvider {
         orders.data?.data?.filter((order) => {
           const attributes = order.attributes as any;
           const customData = attributes.custom_data ?? {};
+
+          // Test-mode orders never grant on production. See LAC-4890.
+          if (!orderGrantsEntitlement(attributes)) {
+            return false;
+          }
 
           // Check if either the user ID matches or the email matches
           const isUserOrder =
@@ -199,6 +211,11 @@ export class LemonSqueezyProvider extends BasePaymentProvider {
           const attributes = order.attributes as any;
           const customData = attributes.custom_data ?? {};
 
+          // Test-mode orders never grant on production. See LAC-4890.
+          if (!orderGrantsEntitlement(attributes)) {
+            return false;
+          }
+
           // Check if either the user ID matches or the email matches
           return (
             (typeof customData === "object" && customData?.user_id === userId) ||
@@ -259,6 +276,11 @@ export class LemonSqueezyProvider extends BasePaymentProvider {
             const attributes = subscription.attributes;
             const customData = attributes.custom_data ?? {};
 
+            // Test-mode subscriptions never grant on production. See LAC-4890.
+            if (!orderGrantsEntitlement(attributes)) {
+              return false;
+            }
+
             // Check if either the user ID matches or the email matches
             return (
               (typeof customData === "object" && customData?.user_id === userId) ||
@@ -307,6 +329,11 @@ export class LemonSqueezyProvider extends BasePaymentProvider {
         orders.data?.data?.filter((order) => {
           const attributes = order.attributes as any;
           const customData = attributes.custom_data ?? {};
+
+          // Test-mode orders never grant on production. See LAC-4890.
+          if (!orderGrantsEntitlement(attributes)) {
+            return false;
+          }
 
           // Check if either the user ID matches or the email matches
           return (
@@ -743,7 +770,10 @@ export class LemonSqueezyProvider extends BasePaymentProvider {
       order_number: orderAttributes.order_number,
       customer_id: orderAttributes.customer_id,
       currency: orderAttributes.currency,
-      test_mode: orderAttributes.test_mode,
+      // Normalised to a real boolean: an `undefined` here would serialise the
+      // key out of the JSON blob, and the entitlement read path treats a
+      // missing `test_mode` as a live order (LAC-4890).
+      test_mode: isTestModeOrder(orderAttributes),
       custom_data: orderAttributes.custom_data,
     };
 

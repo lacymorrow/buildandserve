@@ -5,6 +5,7 @@ import { routes } from "@/config/routes";
 import { siteConfig } from "@/config/site-config";
 import { getOrdersByEmail } from "@/lib/lemonsqueezy/lemonsqueezy";
 import { logger } from "@/lib/logger";
+import { orderGrantsEntitlement } from "@/lib/payments/test-mode";
 import { auth } from "@/server/auth";
 import { isAdmin } from "@/server/services/admin-service";
 import { getLatestReleaseFile } from "@/server/services/github/github-download-service";
@@ -40,6 +41,14 @@ export async function GET(request: NextRequest) {
 
     if (order.attributes.status !== "paid") {
       logger.warn("Order is not paid");
+      return NextResponse.redirect(new URL(routes.auth.signIn, siteConfig.url));
+    }
+
+    // This branch needs no session: an email plus an order identifier is the
+    // whole proof, so a test-card order would hand the premium zip to anyone
+    // who could reach a test-mode checkout. LAC-4890.
+    if (!orderGrantsEntitlement(order.attributes)) {
+      logger.warn("Order is test mode", { orderId });
       return NextResponse.redirect(new URL(routes.auth.signIn, siteConfig.url));
     }
   } else if (!session?.user?.id) {

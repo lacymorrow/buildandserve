@@ -22,8 +22,9 @@
  * @performance Caches payment data to reduce API calls
  */
 
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { logger } from "@/lib/logger";
+import { paymentMetadataGrantsEntitlement } from "@/lib/payments/test-mode";
 import { safeDbExecute } from "@/server/db";
 import { type Payment, payments, users } from "@/server/db/schema";
 import {
@@ -100,6 +101,103 @@ export interface ImportStats {
 }
 
 type ImportProvider = "lemonsqueezy" | "polar" | "all";
+
+/**
+ * Payment statuses that grant entitlement.
+ *
+ * This is an allowlist on purpose. A status no code here recognises must not
+ * hand out access, so new or misspelled values fail closed. `completed` is
+ * what the verified webhook and the provider imports write, `paid` is what
+ * historical rows carry, and `active` is what the Stripe provider writes for a
+ * live subscription. `refunded`, `cancelled`, `pending`, `expired`, `unpaid`
+ * and `past_due` are absent deliberately -- a refunded order used to keep
+ * granting access forever because nothing on the read path looked at status.
+ */
+const PAID_PAYMENT_STATUSES: readonly string[] = ["completed", "paid", "active"];
+
+/**
+ * True when this payment status grants access.
+ *
+ * Applied per row on top of the `inArray(payments.status, ...)` filter the
+ * queries below already use. The redundancy is deliberate: this is the gate
+ * between a free account and paid content, so it does not rest on one `where`
+ * clause surviving every future edit to these queries. It is also the only
+ * layer that can be tested without a real Postgres.
+ */
+const grantsEntitlement = (status: string | null | undefined): boolean =>
+  PAID_PAYMENT_STATUSES.includes(status ?? "");
+
+/**
+ * Metadata keys that may carry a trusted variant id.
+ *
+ * Only the keys that a verified write path populates. Never match an id
+ * against the serialized metadata blob: metadata also carries `custom_data`,
+ * which comes from the checkout query string, so a blob-wide substring match
+ * turns any attacker-controlled field into an entitlement grant.
+ */
+const TRUSTED_VARIANT_METADATA_KEYS = ["variant_id", "variantId"] as const;
+
+/** Metadata keys that may carry a trusted product id. See the variant note. */
+const TRUSTED_PRODUCT_METADATA_KEYS = ["product_id", "productId"] as const;
+
+/**
+ * True when one of `keys` on this row's metadata equals `id`.
+ *
+ * String() on both sides because providers send variant and product ids as
+ * numbers in some payloads and strings in others. Only primitives are
+ * compared: metadata is parsed from a JSON text column, so a key can hold an
+ * object or an array, and those stringify to "[object Object]" and to their
+ * joined elements. Either could collide with an unrelated id, so a non-scalar
+ * value never names an order.
+ */
+const metadataIdMatches = (
+  metadata: Record<string, unknown>,
+  keys: readonly string[],
+  id: string
+): boolean => {
+  const target = String(id).trim();
+  if (!target) {
+    return false;
+  }
+  return keys.some((key) => {
+    const value = metadata[key];
+    if (typeof value === "string") {
+      return value === target;
+    }
+    if (typeof value === "number" || typeof value === "bigint" || typeof value === "boolean") {
+      return String(value) === target;
+    }
+    return false;
+  });
+};
+
+const parsePaymentMetadata = (raw: unknown): Record<string, unknown> => {
+  if (typeof raw !== "string" || raw.length === 0) {
+    return {};
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed !== null && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * True when a `payments` row may grant access: right status, and not a
+ * test-mode order on a production deployment.
+ *
+ * Both halves live here so a read path cannot pick up one guard and miss the
+ * other. Callers parse metadata anyway to match product and order ids, so
+ * passing the parsed object costs nothing.
+ *
+ * @see `@/lib/payments/test-mode` for why test-mode rows are recorded and then
+ * excluded rather than rejected at the webhook (LAC-4890)
+ */
+const rowGrantsEntitlement = (
+  status: string | null | undefined,
+  metadata: Record<string, unknown>
+): boolean => grantsEntitlement(status) && paymentMetadataGrantsEntitlement(metadata);
 
 // Convert class to object with functions to satisfy linter
 const PaymentService = {
@@ -200,25 +298,26 @@ const PaymentService = {
           return false;
         }
 
-        // Check for specific variant purchases in the database
-        const userPayments = await db.select().from(payments).where(eq(payments.userId, userId));
+        // Only rows in a status that actually grants access. Filtering in SQL
+        // keeps refunded and cancelled orders out of the result set entirely
+        // rather than relying on every caller downstream to re-check.
+        const userPayments = await db
+          .select()
+          .from(payments)
+          .where(
+            and(eq(payments.userId, userId), inArray(payments.status, [...PAID_PAYMENT_STATUSES]))
+          );
 
-        // Check if any payment metadata contains the variant ID
+        // Exact match on the trusted variant keys only. The previous
+        // implementation also ran JSON.stringify(metadata).includes(variantId)
+        // over the whole blob, which matched attacker-supplied custom_data and
+        // handed out premium entitlement for the price of the cheapest variant.
         return userPayments.some((payment: any) => {
-          try {
-            const metadata = JSON.parse(payment.metadata ?? "{}");
-            // Check various ways the variant might be identified
-            // Use String() conversion to handle number vs string comparison
-            const variantIdStr = String(variantId);
-            return (
-              String(metadata.variant_id) === variantIdStr ||
-              String(metadata.variantId) === variantIdStr ||
-              // Also check if the variant ID is in the checkout URL or custom data
-              JSON.stringify(metadata).includes(variantIdStr)
-            );
-          } catch {
-            return false;
-          }
+          const metadata = parsePaymentMetadata(payment.metadata);
+          return (
+            rowGrantsEntitlement(payment.status, metadata) &&
+            metadataIdMatches(metadata, TRUSTED_VARIANT_METADATA_KEYS, variantId)
+          );
         });
       }, false);
 
@@ -302,30 +401,28 @@ const PaymentService = {
           return false;
         }
 
-        // Check for specific product purchases in the database
-        // This would require additional metadata parsing
-        const userPayments = await db.select().from(payments).where(eq(payments.userId, userId));
+        // Status-filtered in SQL for the same reason as the variant check: a
+        // refunded or cancelled order must not grant anything.
+        const userPayments = await db
+          .select()
+          .from(payments)
+          .where(
+            and(eq(payments.userId, userId), inArray(payments.status, [...PAID_PAYMENT_STATUSES]))
+          );
 
-        // Check if any payment metadata contains the product ID
+        // Callers pass either a product id or a variant id here, so both key
+        // sets are in play. Exact match on trusted keys only -- no substring
+        // matching against product or variant names, which let a short id
+        // match the middle of an unrelated product name.
         return userPayments.some((payment: any) => {
-          try {
-            const metadata = JSON.parse(payment.metadata ?? "{}");
-            // Check various ways the product might be identified
-            // Use String() conversion to handle number vs string comparison
-            const productIdStr = String(productId);
-            return (
-              String(metadata.productId) === productIdStr ||
-              String(metadata.variant_id) === productIdStr ||
-              String(metadata.product_id) === productIdStr ||
-              // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- intentional boolean OR over optional chain results
-              metadata.productName?.includes(productIdStr) ||
-              // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- intentional boolean OR over optional chain results
-              metadata.variant_name?.includes(productIdStr) ||
-              metadata.product_name?.includes(productIdStr)
-            );
-          } catch {
+          const metadata = parsePaymentMetadata(payment.metadata);
+          if (!rowGrantsEntitlement(payment.status, metadata)) {
             return false;
           }
+          return (
+            metadataIdMatches(metadata, TRUSTED_PRODUCT_METADATA_KEYS, productId) ||
+            metadataIdMatches(metadata, TRUSTED_VARIANT_METADATA_KEYS, productId)
+          );
         });
       }, false);
 

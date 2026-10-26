@@ -2,6 +2,7 @@ import { lemonSqueezySetup, listOrders, listProducts } from "@lemonsqueezy/lemon
 import { eq } from "drizzle-orm";
 import { env } from "@/env";
 import { logger } from "@/lib/logger";
+import { orderGrantsEntitlement } from "@/lib/payments/test-mode";
 // src/config/lemonsqueezy.ts
 import { db } from "@/server/db";
 import { users } from "@/server/db/schema";
@@ -215,6 +216,11 @@ export const getLemonSqueezyPaymentStatus = async (userId: string): Promise<bool
         const attributes = order.attributes as LemonSqueezyOrderAttributes;
         const customData = attributes.custom_data ?? {};
 
+        // Test-mode orders never grant on production. See LAC-4890.
+        if (!orderGrantsEntitlement(attributes)) {
+          return false;
+        }
+
         // Check if either the user ID matches or the email matches
         return (
           // Match by user ID in custom data
@@ -340,6 +346,11 @@ export const hasUserPurchasedProduct = async (
         const attributes = order.attributes as LemonSqueezyOrderAttributes;
         const customData = attributes.custom_data ?? {};
 
+        // Test-mode orders never grant on production. See LAC-4890.
+        if (!orderGrantsEntitlement(attributes)) {
+          return false;
+        }
+
         // Check if either the user ID matches or the email matches
         return (
           (typeof customData === "object" && customData?.user_id === userId) ||
@@ -406,6 +417,11 @@ export const hasUserActiveSubscription = async (userId: string): Promise<boolean
           const attributes = subscription.attributes;
           const customData = attributes.custom_data ?? {};
 
+          // Test-mode subscriptions never grant on production. See LAC-4890.
+          if (!orderGrantsEntitlement(attributes)) {
+            return false;
+          }
+
           // Check if either the user ID matches or the email matches
           return (
             (typeof customData === "object" && customData?.user_id === userId) ||
@@ -456,6 +472,11 @@ export const getUserPurchasedProducts = async (userId: string): Promise<any[]> =
       orders.data?.data?.filter((order) => {
         const attributes = order.attributes as LemonSqueezyOrderAttributes;
         const customData = attributes.custom_data ?? {};
+
+        // Test-mode orders never grant on production. See LAC-4890.
+        if (!orderGrantsEntitlement(attributes)) {
+          return false;
+        }
 
         // Check if either the user ID matches or the email matches
         return (

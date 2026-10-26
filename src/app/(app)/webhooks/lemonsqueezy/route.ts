@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 // @see https://raw.githubusercontent.com/lmsqueezy/nextjs-billing/refs/heads/main/src/app/api/webhook/route.ts
 import { env } from "@/env";
 import { logger } from "@/lib/logger";
+import { isLiveEntitlementOnly, isTestModeOrder } from "@/lib/payments/test-mode";
 import { db } from "@/server/db";
 import { payments, users } from "@/server/db/schema";
 import { userService } from "@/server/services/user-service";
@@ -119,10 +120,10 @@ function verifyWebhookSignature(rawBody: string, signature: string): boolean {
     const isValid = crypto.timingSafeEqual(digest, signatureBuffer);
 
     if (!isValid) {
-      logger.warn("Invalid webhook signature", {
-        expectedSignature: digest.toString("hex"),
-        receivedSignature: signature,
-      });
+      // Never log either signature. `expectedSignature` was the correct HMAC
+      // for the body the caller just submitted, so anyone with log read access
+      // could mint a valid signature for a body of their choosing.
+      logger.warn("Invalid webhook signature");
     }
 
     return isValid;
@@ -135,6 +136,47 @@ function verifyWebhookSignature(rawBody: string, signature: string): boolean {
 /**
  * Check if event has already been processed (idempotency)
  */
+/**
+ * Whether this event describes a test-mode order, as one normalised boolean.
+ *
+ * LemonSqueezy stamps `test_mode` on both the event envelope and the order or
+ * subscription attributes. Either being true is enough. The result is written
+ * to the payment row's metadata so entitlement reads can exclude it; see
+ * `@/lib/payments/test-mode` for the policy and LAC-4890 for why the row is
+ * recorded rather than refused.
+ *
+ * Normalising to a real boolean matters: the raw value lands in a JSON blob,
+ * and `undefined` from a malformed payload would serialise the key away
+ * entirely, which the read path reads as a live order.
+ */
+function isTestModeEvent(payload: WebhookPayload): boolean {
+  return isTestModeOrder(payload.meta) || isTestModeOrder(payload.data?.attributes);
+}
+
+/**
+ * Records that a test-mode order arrived, loudly when it should not have.
+ *
+ * On a production deployment a test-mode order is the interesting case: it is
+ * free money if anything downstream honours it, so it gets a warning with the
+ * order id, which is what you go looking for when a customer disputes access.
+ */
+function logTestModeEvent(eventName: string, orderId: string, userId: string): void {
+  if (!isLiveEntitlementOnly()) {
+    logger.info("Recording test-mode order; entitlement allowed outside production", {
+      eventName,
+      orderId,
+      userId,
+    });
+    return;
+  }
+
+  logger.warn("Recorded test-mode order on a production deployment; it grants nothing", {
+    eventName,
+    orderId,
+    userId,
+  });
+}
+
 async function isEventProcessed(eventId: string, eventName: string): Promise<boolean> {
   try {
     // Check if we've already processed this exact event
@@ -246,6 +288,13 @@ async function handleOrderCreated(payload: WebhookPayload): Promise<void> {
     meta.custom_data
   );
 
+  // Recorded on the row so every entitlement read can exclude it. The order
+  // is still credited; the read path is what refuses it. See LAC-4890.
+  const testMode = isTestModeEvent(payload);
+  if (testMode) {
+    logTestModeEvent("order_created", data.id, userId);
+  }
+
   // Create payment record using transaction
   await db?.transaction(async (tx) => {
     await tx.insert(payments).values({
@@ -270,7 +319,7 @@ async function handleOrderCreated(payload: WebhookPayload): Promise<void> {
         order_number: attributes.order_number,
         customer_id: attributes.customer_id,
         currency: attributes.currency,
-        test_mode: meta.test_mode,
+        test_mode: testMode,
         custom_data: meta.custom_data,
         webhook_event: "order_created",
       }),
@@ -339,6 +388,12 @@ async function handleSubscriptionCreated(payload: WebhookPayload): Promise<void>
     meta.custom_data
   );
 
+  // See the note in handleOrderCreated: recorded here, excluded on read.
+  const testMode = isTestModeEvent(payload);
+  if (testMode) {
+    logTestModeEvent("subscription_created", data.id, userId);
+  }
+
   // Create subscription record using transaction
   await db?.transaction(async (tx) => {
     await tx.insert(payments).values({
@@ -361,7 +416,7 @@ async function handleSubscriptionCreated(payload: WebhookPayload): Promise<void>
         ends_at: attributes.ends_at,
         trial_ends_at: attributes.trial_ends_at,
         billing_anchor: attributes.billing_anchor,
-        test_mode: meta.test_mode,
+        test_mode: testMode,
         custom_data: meta.custom_data,
         webhook_event: "subscription_created",
         urls: attributes.urls,
@@ -419,7 +474,10 @@ async function handleSubscriptionStatusChange(
     await tx
       .update(payments)
       .set({
-        metadata: updatedMetadata,
+        // `metadata` is a text column. Handing Drizzle the object stored
+        // "[object Object]", which wiped every key on the row -- including the
+        // recorded `test_mode`, which would then read back as a live order.
+        metadata: JSON.stringify(updatedMetadata),
         status: getPaymentStatusFromSubscription(attributes.status, attributes.cancelled),
         updatedAt: new Date(),
       })
@@ -480,6 +538,12 @@ async function handleSubscriptionPayment(
     meta.custom_data
   );
 
+  // See the note in handleOrderCreated: recorded here, excluded on read.
+  const testMode = isTestModeEvent(payload);
+  if (testMode) {
+    logTestModeEvent(eventName, String(attributes.subscription_id ?? data.id), userId);
+  }
+
   await db?.transaction(async (tx) => {
     await tx.insert(payments).values({
       userId,
@@ -500,7 +564,7 @@ async function handleSubscriptionPayment(
         card_last_four: attributes.card_last_four,
         currency: attributes.currency,
         total: attributes.total,
-        test_mode: meta.test_mode,
+        test_mode: testMode,
         custom_data: meta.custom_data,
         webhook_event: eventName,
         created_at: attributes.created_at,
