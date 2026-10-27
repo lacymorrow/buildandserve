@@ -3010,9 +3010,9 @@
           "target": "~/src/app/(app)/(dashboard)/_components/revenue-chart.tsx"
         },
         {
-          "path": "src/app/(app)/(dashboard)/_components/stats-cards.tsx",
+          "path": "src/app/(app)/(dashboard)/_components/status-strip.tsx",
           "type": "registry:component",
-          "target": "~/src/app/(app)/(dashboard)/_components/stats-cards.tsx"
+          "target": "~/src/app/(app)/(dashboard)/_components/status-strip.tsx"
         },
         {
           "path": "src/app/(app)/(dashboard)/_components/tools-section.tsx",

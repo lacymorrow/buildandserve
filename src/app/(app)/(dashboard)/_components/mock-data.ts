@@ -1,15 +1,11 @@
 import {
-  Activity,
   AlertCircle,
   Box,
-  CreditCard,
-  DollarSign,
   Download,
   GitBranch,
   GitPullRequest,
   type LucideIcon,
   Star,
-  Users,
 } from "lucide-react";
 
 // ---------------------------------------------------------------------------
@@ -23,53 +19,6 @@ export const activityIcons: Record<string, LucideIcon> = {
   pr: GitPullRequest,
   release: Box,
 };
-
-// ---------------------------------------------------------------------------
-// Stats cards
-// ---------------------------------------------------------------------------
-export interface StatItem {
-  title: string;
-  /** Plain number so the strip can count up to it. */
-  value: number;
-  prefix?: string;
-  /** The change, as a short chip: "+20.1%". */
-  delta: string;
-  /** What the change is against: "vs last month". */
-  deltaLabel: string;
-  Icon: LucideIcon;
-}
-
-export const stats: StatItem[] = [
-  {
-    title: "Revenue",
-    value: 45231.89,
-    prefix: "$",
-    delta: "+20.1%",
-    deltaLabel: "vs last month",
-    Icon: DollarSign,
-  },
-  {
-    title: "Subscriptions",
-    value: 2350,
-    delta: "+180.1%",
-    deltaLabel: "vs last month",
-    Icon: Users,
-  },
-  {
-    title: "Sales",
-    value: 12234,
-    delta: "+19.0%",
-    deltaLabel: "vs last month",
-    Icon: CreditCard,
-  },
-  {
-    title: "Active now",
-    value: 573,
-    delta: "+201",
-    deltaLabel: "in the last hour",
-    Icon: Activity,
-  },
-];
 
 // ---------------------------------------------------------------------------
 // Recent sales
@@ -165,15 +114,11 @@ export const teamMembers: TeamMember[] = [
   { id: "tm-5", name: "Tom Varga", role: "DevOps", status: "offline", lastActive: "3 hours ago" },
 ];
 
-export const statusVariant = (status: TeamStatus) => {
-  switch (status) {
-    case "active":
-      return "default" as const;
-    case "away":
-      return "secondary" as const;
-    case "offline":
-      return "outline" as const;
-  }
+/** Status is a dot, not a pill: one hue per state, the label stays plain text. */
+export const statusDot: Record<TeamStatus, string> = {
+  active: "bg-success",
+  away: "bg-amber-500",
+  offline: "bg-muted-foreground/40",
 };
 
 // ---------------------------------------------------------------------------

@@ -21,14 +21,15 @@ const chartConfig = {
   },
 } satisfies ChartConfig;
 
+// The headline is the sum of the series it sits above, so the two never disagree.
+const revenueTotal = revenueChartData.reduce((sum, point) => sum + point.revenue, 0);
+
 export const RevenueChart = () => {
   return (
     <Card className="gap-0 py-0">
       <CardHeader className="p-6 pb-2">
         <div className="flex items-center justify-between">
-          <CardTitle className="text-sm">
-            Revenue <span className="ml-1.5 font-normal text-muted-foreground">Jan to Dec</span>
-          </CardTitle>
+          <CardTitle className="text-sm">Revenue</CardTitle>
           <div className="flex items-center gap-4 text-xs text-muted-foreground">
             <span className="flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-primary" />
@@ -41,8 +42,10 @@ export const RevenueChart = () => {
           </div>
         </div>
         <div className="flex items-baseline gap-2 pt-1">
-          <span className="text-3xl font-semibold tracking-tight tabular-nums">$7,340</span>
-          <span className="text-xs text-muted-foreground">today</span>
+          <span className="text-3xl font-semibold tracking-tight tabular-nums">
+            ${revenueTotal.toLocaleString()}
+          </span>
+          <span className="text-xs text-muted-foreground">Jan to Dec</span>
         </div>
       </CardHeader>
       <CardContent className="p-6 px-2 pt-0 pb-2">

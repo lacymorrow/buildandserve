@@ -3,9 +3,16 @@ import { routes } from "@/config/routes";
 import { siteConfig } from "@/config/site-config";
 import { auth } from "@/server/auth";
 import { isAdmin } from "@/server/services/admin-service";
+import { getRepo } from "@/server/services/github/github-service";
 import { getGitHubConnectionStatus } from "@/server/services/github/github-token-service";
 import { PaymentService } from "@/server/services/payment-service";
 import { checkVercelConnection } from "@/server/services/vercel/vercel-service";
+
+/** When the delivery repo last took a push. Null when the GitHub service is off. */
+async function getKitUpdatedAt(): Promise<Date | null> {
+  const repo = await getRepo();
+  return repo?.pushed_at ? new Date(repo.pushed_at) : null;
+}
 
 export async function getDashboardData() {
   const session = await auth();
@@ -17,7 +24,7 @@ export async function getDashboardData() {
   const userId = session.user.id;
 
   // Run all async operations in parallel
-  const [isUserAdmin, gitHubStatus, hasVercelConnection, isCustomer, isSubscribed] =
+  const [isUserAdmin, gitHubStatus, hasVercelConnection, isCustomer, isSubscribed, kitUpdatedAt] =
     await Promise.all([
       isAdmin({ email: session.user.email || "" }),
       getGitHubConnectionStatus(userId),
@@ -28,6 +35,7 @@ export async function getDashboardData() {
         provider: "lemonsqueezy",
       }),
       PaymentService.hasUserActiveSubscription({ userId }),
+      getKitUpdatedAt(),
     ]);
 
   return {
@@ -38,5 +46,6 @@ export async function getDashboardData() {
     hasVercelConnection,
     isCustomer,
     isSubscribed,
+    kitUpdatedAt,
   };
 }

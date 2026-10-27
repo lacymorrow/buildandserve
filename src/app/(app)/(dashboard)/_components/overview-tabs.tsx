@@ -2,8 +2,6 @@
 
 import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   type ChartConfig,
@@ -20,18 +18,18 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { bounceRateData, pageViewsData, statusVariant, teamMembers } from "./mock-data";
+import { bounceRateData, pageViewsData, statusDot, teamMembers } from "./mock-data";
 
 const pageViewsConfig = {
   views: {
-    label: "Page Views",
+    label: "Page views",
     color: "var(--chart-1)",
   },
 } satisfies ChartConfig;
 
 const bounceRateConfig = {
   rate: {
-    label: "Bounce Rate %",
+    label: "Bounce rate %",
     color: "var(--chart-3)",
   },
 } satisfies ChartConfig;
@@ -42,14 +40,13 @@ export function OverviewTabs() {
       <TabsList>
         <TabsTrigger value="overview">Overview</TabsTrigger>
         <TabsTrigger value="analytics">Analytics</TabsTrigger>
-        <TabsTrigger value="reports">Reports</TabsTrigger>
       </TabsList>
 
       <TabsContent value="overview">
         <Card>
           <CardHeader>
-            <CardTitle>Team Members</CardTitle>
-            <CardDescription>Your team and their current status.</CardDescription>
+            <CardTitle>Team</CardTitle>
+            <CardDescription>Who is on the project and when they were last here.</CardDescription>
           </CardHeader>
           <CardContent>
             <Table>
@@ -58,7 +55,7 @@ export function OverviewTabs() {
                   <TableHead>Name</TableHead>
                   <TableHead>Role</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Last Active</TableHead>
+                  <TableHead className="text-right">Last active</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -67,9 +64,17 @@ export function OverviewTabs() {
                     <TableCell className="font-medium">{member.name}</TableCell>
                     <TableCell>{member.role}</TableCell>
                     <TableCell>
-                      <Badge variant={statusVariant(member.status)}>{member.status}</Badge>
+                      <span className="flex items-center gap-2 capitalize">
+                        <span
+                          aria-hidden
+                          className={`size-1.5 rounded-full ${statusDot[member.status]}`}
+                        />
+                        {member.status}
+                      </span>
                     </TableCell>
-                    <TableCell className="text-right">{member.lastActive}</TableCell>
+                    <TableCell className="text-right text-muted-foreground">
+                      {member.lastActive}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -82,8 +87,8 @@ export function OverviewTabs() {
         <div className="grid gap-4 md:grid-cols-2">
           <Card>
             <CardHeader>
-              <CardTitle>Page Views</CardTitle>
-              <CardDescription>Monthly page views over the last 6 months</CardDescription>
+              <CardTitle>Page views</CardTitle>
+              <CardDescription>Last six months</CardDescription>
             </CardHeader>
             <CardContent>
               <ChartContainer config={pageViewsConfig} className="h-[250px] w-full">
@@ -98,8 +103,8 @@ export function OverviewTabs() {
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Bounce Rate</CardTitle>
-              <CardDescription>Monthly bounce rate trend</CardDescription>
+              <CardTitle>Bounce rate</CardTitle>
+              <CardDescription>Last six months</CardDescription>
             </CardHeader>
             <CardContent>
               <ChartContainer config={bounceRateConfig} className="h-[250px] w-full">
@@ -113,20 +118,6 @@ export function OverviewTabs() {
             </CardContent>
           </Card>
         </div>
-      </TabsContent>
-
-      <TabsContent value="reports">
-        <Card>
-          <CardHeader>
-            <CardTitle>Export Reports</CardTitle>
-            <CardDescription>Download your data in various formats.</CardDescription>
-          </CardHeader>
-          <CardContent className="flex gap-4">
-            <Button variant="outline">Export CSV</Button>
-            <Button variant="outline">Export PDF</Button>
-            <Button variant="outline">Export JSON</Button>
-          </CardContent>
-        </Card>
       </TabsContent>
     </Tabs>
   );
