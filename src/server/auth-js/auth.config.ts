@@ -319,8 +319,14 @@ export const authOptions: NextAuthConfig = {
         token.name = user.name;
         token.email = user.email;
 
-        // Check admin status during login and cache in token
-        token.isAdmin = await isAdmin({ email: user.email, userId: user.id });
+        /*
+         * Admin status is deliberately not written to the token (LAC-5096).
+         * Auth.js only passes `user` at sign-in, so anything computed here is
+         * a snapshot taken then, and the session `maxAge` is 30 days: a claim
+         * cached here outlived a revoked grant by up to a month and missed a
+         * new one entirely. The `session` callback resolves it per request
+         * instead.
+         */
 
         // Ensure avatar and other optional properties are persisted on JWT sessions
         const typedUser = user as User;
@@ -435,6 +441,14 @@ export const authOptions: NextAuthConfig = {
       }
 
       // Handle updates
+      /*
+       * INVARIANT: this allowlist must never grow to include `email`, `id` or
+       * `role`. The `session` argument here is raw client JSON from a
+       * `useSession().update()` call, not server state. The session callback
+       * resolves admin status by looking up `session.user.email` (LAC-5096),
+       * so letting a client write `token.email` would let it ask for someone
+       * else's admin status. Keep identity fields out; profile fields are fine.
+       */
       if (trigger === "update" && session) {
         if (session.theme) token.theme = session.theme;
         if (session.name) token.name = session.name;
@@ -474,8 +488,8 @@ export const authOptions: NextAuthConfig = {
           : undefined;
         session.user.metadata = token.metadata as string | null;
         session.user.isGuest = token.isGuest as boolean | undefined;
-        session.user.isAdmin = token.isAdmin as boolean | undefined;
-        // `accounts` is deliberately not read off the token: see below.
+        // `isAdmin` and `accounts` are deliberately not read off the token:
+        // both are resolved below.
         if (token.payloadToken && typeof token.payloadToken === "string" && !token.isGuest) {
           session.user.payloadToken = token.payloadToken;
         }
@@ -495,12 +509,36 @@ export const authOptions: NextAuthConfig = {
         session.user.githubUsername = typedUser.githubUsername ?? session.user.githubUsername;
         session.user.createdAt = typedUser.createdAt ?? session.user.createdAt;
         session.user.updatedAt = typedUser.updatedAt ?? session.user.updatedAt;
-        // Check admin status for database sessions
-        session.user.isAdmin = await isAdmin({
-          email: typedUser.email,
-          userId: typedUser.id,
-        });
-        // Accounts will be fetched below
+        // Admin status and accounts are resolved below, for both strategies.
+      }
+
+      /*
+       * Admin status is resolved here, on every session read, rather than read
+       * off the token (LAC-5096). `admin-service.isAdmin()` is the single
+       * source of truth and every real gate already calls it per request
+       * ((admin)/layout.tsx, the admin server actions, the admin and download
+       * routes); only the Admin entry in the user menu read the token copy, so
+       * a user who lost admin kept a menu entry that bounced them home, and a
+       * user who gained it saw nothing until the next sign-in.
+       *
+       * Guests have no row and can never be admins, so they skip the lookup,
+       * as does a session with no email to look up. A failure answers false:
+       * hiding an entry is better than breaking every session read, and better
+       * than showing an entry on an error.
+       */
+      session.user.isAdmin = false;
+      if (session.user.email && !session.user.isGuest) {
+        try {
+          session.user.isAdmin = await isAdmin({
+            email: session.user.email,
+            userId: session.user.id,
+          });
+        } catch (error) {
+          logger.error("Could not resolve admin status for session", {
+            userId: session.user.id,
+            error: error instanceof Error ? error.message : "Unknown error",
+          });
+        }
       }
 
       /*
