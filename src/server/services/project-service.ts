@@ -1,9 +1,23 @@
 import { and, eq } from "drizzle-orm";
 import { LocalProjectStorage } from "@/lib/local-storage/project-storage";
 import { db } from "@/server/db";
-import { projectMembers, projects, teams } from "@/server/db/schema";
+import { projectMembers, projects, teamMembers, teams } from "@/server/db/schema";
 import { BaseService } from "./base-service";
 import { teamService } from "./team-service";
+
+/**
+ * The only user columns a project member may expose. Drizzle's `user: true`
+ * means *every* column, and the users table carries `password` (a hash written
+ * by credentials signup) and `role` on the same row, so a relational `true`
+ * here puts both in every API response and in the RSC payload of any client
+ * component handed a project.
+ */
+const PUBLIC_USER_COLUMNS = {
+  id: true,
+  name: true,
+  email: true,
+  image: true,
+} as const;
 
 export class ProjectService extends BaseService<typeof projects> {
   constructor() {
@@ -86,7 +100,7 @@ export class ProjectService extends BaseService<typeof projects> {
       with: {
         members: {
           with: {
-            user: true,
+            user: { columns: PUBLIC_USER_COLUMNS },
           },
         },
         team: true,
@@ -117,12 +131,38 @@ export class ProjectService extends BaseService<typeof projects> {
       with: {
         members: {
           with: {
-            user: true,
+            user: { columns: PUBLIC_USER_COLUMNS },
           },
         },
         team: true,
       },
     });
+  }
+
+  /**
+   * Checks whether a user belongs to a team.
+   *
+   * Callers must run this before reading anything scoped to a `teamId` that
+   * arrived from the client, otherwise any signed-in user can enumerate any
+   * team by guessing ids.
+   *
+   * Fails closed when no database is configured: nothing can prove membership
+   * then, and the local-storage fallback used elsewhere in this service is
+   * window-gated, so it reads back empty on the server regardless.
+   *
+   * @param userId - The ID of the user.
+   * @param teamId - The ID of the team.
+   * @returns True if the user is a member of the team, otherwise false.
+   */
+  async userHasAccessToTeam(userId: string, teamId: string): Promise<boolean> {
+    if (!db) {
+      return false;
+    }
+    const teamMember = await db.query.teamMembers.findFirst({
+      where: and(eq(teamMembers.userId, userId), eq(teamMembers.teamId, teamId)),
+    });
+
+    return !!teamMember;
   }
 
   /**
@@ -167,7 +207,7 @@ export class ProjectService extends BaseService<typeof projects> {
       with: {
         members: {
           with: {
-            user: true,
+            user: { columns: PUBLIC_USER_COLUMNS },
           },
         },
         team: true,
@@ -282,7 +322,7 @@ export class ProjectService extends BaseService<typeof projects> {
     return db?.query.projectMembers.findMany({
       where: eq(projectMembers.projectId, projectId),
       with: {
-        user: true,
+        user: { columns: PUBLIC_USER_COLUMNS },
       },
     });
   }

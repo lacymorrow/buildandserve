@@ -21,6 +21,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "teamId is required" }, { status: 400 });
     }
 
+    // `teamId` is caller-supplied, so a session alone proves nothing about it.
+    // This has to gate the read rather than filter its result.
+    const isMember = await projectService.userHasAccessToTeam(session.user.id, teamId);
+    if (!isMember) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const projects = await projectService.getTeamProjects(teamId);
     return NextResponse.json({ projects });
   } catch (error) {
