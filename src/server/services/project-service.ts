@@ -1,23 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { LocalProjectStorage } from "@/lib/local-storage/project-storage";
 import { db } from "@/server/db";
+import { PUBLIC_USER_COLUMNS } from "@/server/db/public-user-columns";
 import { projectMembers, projects, teamMembers, teams } from "@/server/db/schema";
 import { BaseService } from "./base-service";
 import { teamService } from "./team-service";
-
-/**
- * The only user columns a project member may expose. Drizzle's `user: true`
- * means *every* column, and the users table carries `password` (a hash written
- * by credentials signup) and `role` on the same row, so a relational `true`
- * here puts both in every API response and in the RSC payload of any client
- * component handed a project.
- */
-const PUBLIC_USER_COLUMNS = {
-  id: true,
-  name: true,
-  email: true,
-  image: true,
-} as const;
 
 export class ProjectService extends BaseService<typeof projects> {
   constructor() {

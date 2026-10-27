@@ -30,6 +30,7 @@ import { and, eq } from "drizzle-orm";
 import { buildTimeFeatures } from "@/config/features-config";
 import { logger } from "@/lib/logger";
 import { db } from "@/server/db";
+import { PUBLIC_USER_COLUMNS } from "@/server/db/public-user-columns";
 import type { User } from "@/server/db/schema";
 import { projectMembers, teamMembers, userFiles, users } from "@/server/db/schema";
 import { apiKeyService } from "./api-key-service";
@@ -193,7 +194,7 @@ export class UserService extends BaseService<typeof users> {
             team: true,
             members: {
               with: {
-                user: true,
+                user: { columns: PUBLIC_USER_COLUMNS },
               },
             },
           },
@@ -219,7 +220,7 @@ export class UserService extends BaseService<typeof users> {
           with: {
             members: {
               with: {
-                user: true,
+                user: { columns: PUBLIC_USER_COLUMNS },
               },
             },
           },
@@ -330,7 +331,7 @@ export class UserService extends BaseService<typeof users> {
     return db.query.teamMembers.findMany({
       where: eq(teamMembers.teamId, teamId),
       with: {
-        user: true,
+        user: { columns: PUBLIC_USER_COLUMNS },
       },
     });
   }
@@ -348,7 +349,7 @@ export class UserService extends BaseService<typeof users> {
     return db.query.projectMembers.findMany({
       where: eq(projectMembers.projectId, projectId),
       with: {
-        user: true,
+        user: { columns: PUBLIC_USER_COLUMNS },
       },
     });
   }

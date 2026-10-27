@@ -4,6 +4,7 @@ import { routes } from "@/config/routes";
 import { STATUS_CODES } from "@/config/status-codes";
 import { logger } from "@/lib/logger";
 import { db } from "@/server/db";
+import { PUBLIC_USER_COLUMNS } from "@/server/db/public-user-columns";
 import { teamMembers, teams, users } from "@/server/db/schema";
 import type { TeamType } from "@/types/team";
 import { BaseService } from "./base-service";
@@ -31,9 +32,11 @@ export class TeamService extends BaseService<typeof teams> {
     try {
       logger.debug("Creating personal team for user", { userId });
 
-      // First check if user exists
+      // First check if user exists. Only the `if (!user)` below reads this, so
+      // an id is the whole requirement.
       const user = await db.query.users.findFirst({
         where: eq(users.id, userId),
+        columns: { id: true },
       });
 
       if (!user) {
@@ -81,9 +84,11 @@ export class TeamService extends BaseService<typeof teams> {
           })
           .returning();
 
-        // Get the user data to construct the complete response
+        // Get the user data to construct the complete response. Unfiltered,
+        // this embedded the password hash in what every caller gets back.
         const user = await tx.query.users.findFirst({
           where: eq(users.id, userId),
+          columns: PUBLIC_USER_COLUMNS,
         });
 
         if (!user) {
@@ -218,7 +223,7 @@ export class TeamService extends BaseService<typeof teams> {
         with: {
           members: {
             with: {
-              user: true,
+              user: { columns: PUBLIC_USER_COLUMNS },
             },
           },
         },
@@ -269,9 +274,12 @@ export class TeamService extends BaseService<typeof teams> {
         })
         .returning();
 
-      // Get the user data to construct the complete response
+      // Get the user data to construct the complete response. The `createTeam`
+      // Server Action returns this object to the `"use client"` teams page, so
+      // every column selected here is serialized to a browser.
       const user = await tx.query.users.findFirst({
         where: eq(users.id, userId),
+        columns: PUBLIC_USER_COLUMNS,
       });
 
       if (!user) {
@@ -314,11 +322,14 @@ export class TeamService extends BaseService<typeof teams> {
         return [];
       }
 
+      // No `user` relation. The `.map` below returns `{ team, role }` and
+      // drops it, so the only thing it ever did was read a password hash out
+      // of the database and throw it away — on the request path behind
+      // `/api/teams`, the dashboard layout and the projects sidebar.
       const userTeams = await db.query.teamMembers.findMany({
         where: eq(teamMembers.userId, userId),
         with: {
           team: true,
-          user: true,
         },
       });
 
@@ -428,7 +439,7 @@ export class TeamService extends BaseService<typeof teams> {
     return db.query.teamMembers.findMany({
       where: eq(teamMembers.teamId, teamId),
       with: {
-        user: true,
+        user: { columns: PUBLIC_USER_COLUMNS },
       },
     });
   }
@@ -455,7 +466,7 @@ export class TeamService extends BaseService<typeof teams> {
       with: {
         members: {
           with: {
-            user: true,
+            user: { columns: PUBLIC_USER_COLUMNS },
           },
         },
       },

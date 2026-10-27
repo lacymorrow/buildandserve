@@ -1161,6 +1161,11 @@
           "target": "~/src/server/services/user-service.ts"
         },
         {
+          "path": "src/server/db/public-user-columns.ts",
+          "type": "registry:lib",
+          "target": "~/src/server/db/public-user-columns.ts"
+        },
+        {
           "path": "src/hooks/use-auth-redirect.ts",
           "type": "registry:hook",
           "target": "~/src/hooks/use-auth-redirect.ts"
@@ -3033,6 +3038,11 @@
           "path": "src/server/services/api-key-service.ts",
           "type": "registry:lib",
           "target": "~/src/server/services/api-key-service.ts"
+        },
+        {
+          "path": "src/server/db/public-user-columns.ts",
+          "type": "registry:lib",
+          "target": "~/src/server/db/public-user-columns.ts"
         },
         {
           "path": "src/server/actions/projects.ts",
