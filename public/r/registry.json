@@ -3444,6 +3444,11 @@
           "target": "~/src/server/services/github/github-service.ts"
         },
         {
+          "path": "src/server/services/github/grant-authority.ts",
+          "type": "registry:lib",
+          "target": "~/src/server/services/github/grant-authority.ts"
+        },
+        {
           "path": "src/server/services/github/github-download-service.ts",
           "type": "registry:lib",
           "target": "~/src/server/services/github/github-download-service.ts"

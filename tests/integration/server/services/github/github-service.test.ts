@@ -49,6 +49,7 @@ describe("GitHub Service when disabled", () => {
     test("should return false when service is disabled", async () => {
       const result = await grantGitHubAccess({
         githubUsername: TEST_USER.githubUsername,
+        authority: { kind: "admin-invite" },
       });
       expect(result).toBe(false);
     });
@@ -56,6 +57,7 @@ describe("GitHub Service when disabled", () => {
     test("should return false for missing username when disabled", async () => {
       const result = await grantGitHubAccess({
         githubUsername: "",
+        authority: { kind: "admin-invite" },
       });
       expect(result).toBe(false);
     });

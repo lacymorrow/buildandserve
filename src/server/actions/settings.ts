@@ -8,10 +8,24 @@ import { db } from "@/server/db";
 import { accounts, users } from "@/server/db/schema";
 import { FEATURE_DISABLED_MESSAGE, withFeature } from "@/server/feature-guard";
 
+/*
+ * No `githubUsername` here, deliberately (LAC-5745).
+ *
+ * This is a `"use server"` export, so it is a public HTTP endpoint that writes
+ * the caller's own row. The column it used to accept is the grantee for a
+ * private-repo collaborator invite, and nothing here could prove the caller
+ * controlled the GitHub account they named: one paying user could set it to any
+ * login and have that account invited to the paid product's source, repeatedly,
+ * and the invite outlives the column so reverting the row does not undo it.
+ *
+ * `users.githubUsername` is written by the OAuth sign-in callback only, from the
+ * provider profile, which is the only thing that proves control. The profile
+ * form never sent this field (`settings/profile/page.tsx` sends name and bio),
+ * so dropping it changes no UI.
+ */
 interface ProfileData {
   name: string;
   bio?: string;
-  githubUsername?: string;
   metadata?: {
     location?: string;
     website?: string;
@@ -43,7 +57,6 @@ export async function updateProfile(data: ProfileData) {
       .set({
         name: data.name,
         bio: data.bio,
-        githubUsername: data.githubUsername,
         metadata: data.metadata ? JSON.stringify(data.metadata) : null,
         updatedAt: new Date(),
       })

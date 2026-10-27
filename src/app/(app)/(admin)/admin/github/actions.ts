@@ -61,7 +61,9 @@ export async function addCollaboratorAction(githubUsername: string) {
       return { success: false, error: "GitHub username is required" };
     }
     const trimmed = githubUsername.trim();
-    await grantGitHubAccess({ githubUsername: trimmed });
+    // `admin-invite` skips the entitlement lookup on purpose: comping access is
+    // the whole point of this surface, and `callerIsAdmin()` above is the gate.
+    await grantGitHubAccess({ githubUsername: trimmed, authority: { kind: "admin-invite" } });
 
     // Insert a stub user so the invite can be revoked before acceptance.
     // emailVerified stays null: this is a synthetic placeholder address and

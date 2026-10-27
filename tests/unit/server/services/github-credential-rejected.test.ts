@@ -89,6 +89,12 @@ describe("GitHub credential rejection (LAC-5194)", () => {
   });
 
   describe("grantGitHubAccess", () => {
+    /*
+     * `admin-invite` keeps these cases off the entitlement lookup: what they
+     * assert is which repo is touched and how a rejected credential is read,
+     * not the policy gate. The gate has its own suite in
+     * `github-grant-authority.test.ts`.
+     */
     it("rejects rather than returning a success value when the credential is dead", async () => {
       mocks.getCollaboratorPermissionLevel.mockRejectedValue(badCredentials());
       const { grantGitHubAccess } = await importService();
@@ -96,9 +102,9 @@ describe("GitHub credential rejection (LAC-5194)", () => {
       // This is already true today and must stay true: every caller swallows
       // the rejection, so a silent `false`/`true` return here would be
       // indistinguishable from a successful grant.
-      await expect(grantGitHubAccess({ githubUsername: "buyer" })).rejects.toThrow(
-        "Bad credentials"
-      );
+      await expect(
+        grantGitHubAccess({ githubUsername: "buyer", authority: { kind: "admin-invite" } })
+      ).rejects.toThrow("Bad credentials");
       expect(mocks.addCollaborator).not.toHaveBeenCalled();
     });
 
@@ -107,7 +113,9 @@ describe("GitHub credential rejection (LAC-5194)", () => {
       mocks.addCollaborator.mockResolvedValue({ status: 201 });
       const { grantGitHubAccess } = await importService();
 
-      await expect(grantGitHubAccess({ githubUsername: "buyer" })).resolves.toBe(true);
+      await expect(
+        grantGitHubAccess({ githubUsername: "buyer", authority: { kind: "admin-invite" } })
+      ).resolves.toBe(true);
       expect(mocks.addCollaborator).toHaveBeenCalledTimes(1);
     });
   });

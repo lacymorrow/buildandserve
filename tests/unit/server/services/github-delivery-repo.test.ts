@@ -107,11 +107,19 @@ describe("GitHub delivery repo resolution (LAC-5299)", () => {
   });
 
   describe("grantGitHubAccess", () => {
+    /*
+     * `admin-invite` keeps these cases off the entitlement lookup: what they
+     * assert is which repo is touched and how a rejected credential is read,
+     * not the policy gate. The gate has its own suite in
+     * `github-grant-authority.test.ts`.
+     */
     it("checks existing access against the delivery repo", async () => {
       mocks.getCollaboratorPermissionLevel.mockResolvedValue({ data: { permission: "read" } });
       const { grantGitHubAccess } = await importService();
 
-      await expect(grantGitHubAccess({ githubUsername: "buyer" })).resolves.toBe(true);
+      await expect(
+        grantGitHubAccess({ githubUsername: "buyer", authority: { kind: "admin-invite" } })
+      ).resolves.toBe(true);
 
       expect(mocks.getCollaboratorPermissionLevel).toHaveBeenCalledWith({
         ...DELIVERY,
@@ -124,7 +132,9 @@ describe("GitHub delivery repo resolution (LAC-5299)", () => {
       mocks.addCollaborator.mockResolvedValue({ status: 201 });
       const { grantGitHubAccess } = await importService();
 
-      await expect(grantGitHubAccess({ githubUsername: "buyer" })).resolves.toBe(true);
+      await expect(
+        grantGitHubAccess({ githubUsername: "buyer", authority: { kind: "admin-invite" } })
+      ).resolves.toBe(true);
 
       expect(mocks.addCollaborator).toHaveBeenCalledWith({
         ...DELIVERY,

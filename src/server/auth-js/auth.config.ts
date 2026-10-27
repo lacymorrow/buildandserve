@@ -204,9 +204,20 @@ export const authOptions: NextAuthConfig = {
               });
             }
 
-            // Grant repository access
+            /*
+             * Grant repository access.
+             *
+             * `entitled-user`, not an unconditional grant. GitHub is a full
+             * sign-in provider here, not a link-only one, so this callback runs
+             * for any GitHub account that clicks "Sign in with GitHub"; granting
+             * on arrival handed every free account read access to the private
+             * repo (LAC-5049). The service verifies the purchase.
+             */
             try {
-              await grantGitHubAccess({ githubUsername });
+              await grantGitHubAccess({
+                githubUsername,
+                authority: { kind: "entitled-user", userId: targetUserId },
+              });
               logger.info("Granted GitHub repository access", {
                 userId: targetUserId,
                 githubUsername,

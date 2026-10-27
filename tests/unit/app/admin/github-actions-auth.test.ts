@@ -101,7 +101,11 @@ describe("admin GitHub actions authorization", () => {
       const result = await addCollaboratorAction("  invitee  ");
 
       expect(result).toEqual({ success: true });
-      expect(mocks.grantGitHubAccess).toHaveBeenCalledWith({ githubUsername: "invitee" });
+      expect(mocks.grantGitHubAccess).toHaveBeenCalledWith({
+        githubUsername: "invitee",
+        // Comping access is this surface's job; `callerIsAdmin` is the gate.
+        authority: { kind: "admin-invite" },
+      });
       expect(mocks.insert).toHaveBeenCalled();
     });
 

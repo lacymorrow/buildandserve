@@ -6,6 +6,7 @@ import { env } from "@/env";
 import { logger } from "@/lib/logger";
 import { db } from "@/server/db";
 import { users } from "@/server/db/schema";
+import { authorizeRepoGrant, type GrantAuthority } from "@/server/services/github/grant-authority";
 
 /**
  * GitHub profile information with repository permissions
@@ -105,6 +106,12 @@ export type RepoAccessStatus = "granted" | "pending" | "none" | "unavailable";
 
 interface GitHubAccessParams {
   githubUsername: string;
+  /**
+   * Why this grant is permitted. Required, and checked here rather than at the
+   * call site, so that adding a call site means deciding the policy question
+   * instead of inheriting a permissive default (LAC-5036, LAC-5049).
+   */
+  authority: GrantAuthority;
 }
 
 /**
@@ -144,11 +151,27 @@ export const getRepo = cache(async (owner?: string, repo?: string) => {
 /**
  * Grants access to the private repository for a GitHub user
  */
-export async function grantGitHubAccess({ githubUsername }: GitHubAccessParams) {
+export async function grantGitHubAccess({ githubUsername, authority }: GitHubAccessParams) {
   if (!isGitHubServiceEnabled()) {
     logger.warn("GitHub Service disabled, skipping grantGitHubAccess.");
     // Decide on return type: throw error or return specific status?
     // Returning false for now, indicating failure/disabled.
+    return false;
+  }
+
+  /*
+   * The policy gate, and it comes before every use of the admin token. A
+   * refused grant must not even read the collaborator list: the username is
+   * caller-supplied on the admin path, and that read would report whether an
+   * arbitrary account is a collaborator on the private repo.
+   */
+  const decision = await authorizeRepoGrant(authority);
+  if (!decision.allowed) {
+    logger.warn("Skipping grantGitHubAccess: caller is not authorized to claim repo access", {
+      githubUsername,
+      authority: authority.kind,
+      reason: decision.reason,
+    });
     return false;
   }
 
@@ -585,6 +608,20 @@ export const getRepoStars = cache(
 /**
  * Verify and store a GitHub username for a user
  * This is a simplified version that just verifies the username exists and stores it
+ *
+ * **Unused, and do not wire it up again as it stands (LAC-5745).** Its only
+ * caller was `connectGitHub()`, deleted because of the hole described below.
+ * It survives only because this file ships as a registry `lib`, so removing an
+ * export is a breaking change for anyone who installed the `github-connect`
+ * block; that removal is tracked separately rather than done here.
+ *
+ * The hazard is the signature. `userId` says who is *entitled* and `username`
+ * says who receives the grant, and nothing checks that they are the same
+ * person: `checkGitHubUsername` proves only that the login exists on GitHub.
+ * Call this with an attacker-chosen `username` and a paying `userId` and you
+ * invite an arbitrary account onto the private delivery repo, which is exactly
+ * the bug that killed `connectGitHub`. A caller that needs this behaviour must
+ * pass a login proven by OAuth, the way the `signIn` callback does.
  */
 export async function verifyAndStoreGitHubUsername(
   userId: string,
@@ -604,9 +641,11 @@ export async function verifyAndStoreGitHubUsername(
       throw new Error("GitHub username does not exist");
     }
 
-    await grantGitHubAccess({ githubUsername: username });
-
-    // Update the user record with the GitHub username
+    // Update the user record with the GitHub username.
+    //
+    // Before the grant, and unconditionally. The column is profile data, it is
+    // what a later grant reads once the user actually buys, and the grant below
+    // is refused for a user with no entitlement (LAC-5036).
     await db
       ?.update(users)
       .set({
@@ -614,6 +653,11 @@ export async function verifyAndStoreGitHubUsername(
         updatedAt: new Date(),
       })
       .where(eq(users.id, userId));
+
+    await grantGitHubAccess({
+      githubUsername: username,
+      authority: { kind: "entitled-user", userId },
+    });
 
     logger.info("Successfully stored GitHub username", { userId, username });
     return true;

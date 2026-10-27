@@ -158,7 +158,7 @@ import {
 } from "@/server/actions/auth";
 import { initiateDeployment } from "@/server/actions/deployment-actions";
 import { deleteFileAction } from "@/server/actions/file";
-import { disconnectGitHub, updateGitHubUsername } from "@/server/actions/github";
+import { disconnectGitHub } from "@/server/actions/github";
 import { createPayment, createPolarCheckoutUrl } from "@/server/actions/payments";
 import { addAudienceUser, sendFeedback } from "@/server/actions/resend-actions";
 import { markVercelConnectionAttempt } from "@/server/actions/settings";
@@ -372,13 +372,6 @@ const CASES: ReadonlyArray<GuardedCase> = [
     call: () => deleteFileAction({ fileId: 1, fileName: "x.txt" }),
     expect: "throws",
     untouched: () => [mocks.deleteFile, mocks.deleteUserFile, mocks.auth],
-  },
-  {
-    name: "github.updateGitHubUsername",
-    env: { DISABLE_GITHUB_API: "true" },
-    call: () => updateGitHubUsername("octocat"),
-    expect: "throws",
-    untouched: () => [mocks.dbUpdate, mocks.auth],
   },
 ];
 

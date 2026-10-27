@@ -108,7 +108,6 @@ import { signUpWithCredentialsAction } from "@/server/actions/auth";
 import { submitContactForm } from "@/server/actions/contact";
 import { deployPrivateRepository } from "@/server/actions/deploy-private-repo";
 import { uploadFileAction } from "@/server/actions/file";
-import { connectGitHub, verifyGitHubUsername } from "@/server/actions/github";
 import { FEATURE_DISABLED_MESSAGE } from "@/server/feature-guard";
 
 const BASE_ENV = {
@@ -200,23 +199,15 @@ describe("a disabled feature refuses its server action", () => {
     });
   });
 
-  describe("DISABLE_GITHUB_API", () => {
-    it("refuses connectGitHub and never grants repo access", async () => {
-      process.env.DISABLE_GITHUB_API = "true";
-
-      await expect(connectGitHub()).rejects.toThrow(FEATURE_DISABLED_MESSAGE);
-      expect(mocks.grantGitHubAccess).not.toHaveBeenCalled();
-      // Refused before the session read, so not even an auth lookup happened.
-      expect(mocks.auth).not.toHaveBeenCalled();
-    });
-
-    it("refuses verifyGitHubUsername and never writes the username", async () => {
-      process.env.DISABLE_GITHUB_API = "true";
-
-      await expect(verifyGitHubUsername("attacker")).rejects.toThrow(FEATURE_DISABLED_MESSAGE);
-      expect(mocks.verifyAndStoreGitHubUsername).not.toHaveBeenCalled();
-    });
-  });
+  /*
+   * `DISABLE_GITHUB_API` has no guarded action left to cover here. Its three
+   * granting actions are deleted: `updateGitHubUsername` and
+   * `verifyGitHubUsername` for granting on a typed username (LAC-5036), and
+   * `connectGitHub` for granting to the user-writable `githubUsername` column
+   * (LAC-5745). `disconnectGitHub` is deliberately unguarded and is covered in
+   * `feature-disabled-refusals-coverage.test.ts`; the kill switch now takes
+   * effect in the service, which grants nothing when the feature is off.
+   */
 
   describe("DISABLE_RESEND", () => {
     const form = () => {
