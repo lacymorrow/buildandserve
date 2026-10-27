@@ -99,6 +99,32 @@ Raising the baseline is not the fix, and a baseline diff going the wrong way is 
 
 It adds roughly 3 seconds to `bun run lint`, and it is deliberately not wired as its own `verify.sh` step. Living inside `lint` means it runs everywhere `lint` already runs, including the gated `lint` job in `ci.yml` if Actions minutes ever come back.
 
+## The registry drift check
+
+`public/r/*.json` are tracked build artifacts, and each one inlines the **full text** of every source file its registry item ships. So a stale artifact publishes stale code to everyone who runs `shadcn add` against this registry, while the repo itself looks correct, because only the published copy is behind. `public/r/auth.json` and `public/r/better-auth.json` ship authentication code, which makes the worst case a security fix that lands in source and never reaches a consumer.
+
+This is not hypothetical. 11 artifacts were drifted on `main` at once (LAC-5137), and three others shipped stale auth source before that (LAC-4784). The cause is mechanical rather than careless: a formatter pass that reorders imports in source leaves every artifact inlining the old order, and nobody rebuilds behind a formatter.
+
+Two checks cover it, and they are not redundant:
+
+| Check                                                        | Runs in                                | Cost              | Catches                                                                |
+| ------------------------------------------------------------ | -------------------------------------- | ----------------- | ---------------------------------------------------------------------- |
+| `tests/node/scripts/registry-artifacts-match-source.test.ts` | `bun run test:node`, so every `verify` | ~0.3s, no network | source edited without a rebuild, source deleted, item never built      |
+| `scripts/registry-check.sh`                                  | its own `verify.sh` step               | ~90s, needs npm   | all of the above, plus generated JSON shape and `registryDependencies` |
+
+The test is the cheap half and needs neither the network nor the generator, because the embedded `content` is the source file verbatim: staleness is a string comparison. It covers every embedded file across every artifact, which was 555 files across 41 artifacts when this landed; the test enumerates `public/r` at runtime, so the counts move with the registry and are not asserted. Keep both; the script still owns everything that requires actually running `shadcn build`.
+
+Either one failing means the same thing: run `bun run build:registry` and commit `public/r`.
+
+### The generator is deterministic, and is deliberately not pinned
+
+`build:registry` resolves `shadcn@latest` at run time, so in principle an upstream release could change the output and make the check fail on a commit nobody touched. Measured on 2026-10-21 against `origin/main`, it does not:
+
+- Two runs at the same version are byte-identical, and match the committed artifacts.
+- 3.8.x, 4.19.0, 4.21.5 and 4.22.1 all produce byte-identical output, so the output survives a major version boundary.
+
+`shadcn build` is effectively a file inliner, which is why there is nothing in its output to drift: no timestamps, no ordering that depends on the filesystem. Pinning was considered and skipped on that evidence. If this check ever flaps on an untouched commit, re-run the comparison above before debugging anything else, and pin the version if it has stopped holding.
+
 ## What a green `local-verify` actually means
 
 The checks named in the PR comment passed on someone's machine, against that exact commit, with a clean tree. That is the whole claim.

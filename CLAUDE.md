@@ -73,6 +73,8 @@ bun run build:registry # Build shadcn registry (npx shadcn build)
 
 Source: `registry.json` (project root). Output: `public/r/*.json`. See `docs/features/registry.mdx` for full documentation.
 
+**Changed a source file the registry ships? Run `bun run build:registry` and commit `public/r`.** The artifacts inline the full text of every file they ship, so a stale one publishes stale code (including auth code) to `shadcn add` consumers while source looks correct. Two checks catch it: `tests/node/scripts/registry-artifacts-match-source.test.ts` (instant, offline, runs in `bun run test:node`) and `scripts/registry-check.sh` (runs the real generator). See [`docs/development/ci-local-verify.mdx`](./docs/development/ci-local-verify.mdx#the-registry-drift-check).
+
 ### Doctor
 
 ```bash
