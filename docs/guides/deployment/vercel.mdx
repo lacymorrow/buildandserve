@@ -38,19 +38,53 @@ Vercel runs the same `build` your machine runs. There used to be a separate `bui
 
 Keep the cap well under the container's 8GB. Turbopack's native allocations are not counted against the V8 heap, so a generous cap starves them: at 6144 the production build was SIGKILLed by the container OOM killer with no `JavaScript heap out of memory` line, because V8 had not yet collected.
 
-**Lowering the cap did not eliminate the OOM, and the cap is not a knob to twiddle.** 4096 shipped on 2026-10-20 (`d092b787`) and a build containing it (`873f204d`) was OOM-SIGKILLed an hour later. 6144, uncapped and 4096 have all produced failures.
+**The cap was never the fix, and the OOM is now closed by something else.** 4096 shipped on
+2026-10-20 (`d092b787`) and a build containing it (`873f204d`) was OOM-SIGKILLed an hour later.
+6144, uncapped and 4096 have all produced failures. Partitioning every `shipkit` build since
+2026-10-10 by whether it contains the cap commit shows no effect at all: **24.6% OOM without it
+(29 of 118), 22.8% with it (26 of 114)**.
 
-It may still have helped, and the honest answer is that we cannot tell yet. Production failed **19 of 52** builds in the three weeks before the cap landed (36.5%) and **1 of 8** after it (12.5%). That looks better, but at the old rate a run that good happens by luck about **15%** of the time, so it is not yet evidence. Twelve production builds carrying at most one failure would put it under 5%.
+**What closed it was [LAC-4112](https://github.com/lacymorrow/shipkit/pull/470) (`78f5023a`,
+2026-10-25), which stopped writing the Turbopack filesystem cache on Vercel.** Partition the same
+builds by whether they contain _that_ commit:
 
-Two consequences, and they are the point of this section:
+| build contains `78f5023a` | builds | `out_of_memory` |
+| ------------------------- | ------ | --------------- |
+| no                        | 206    | **55 (26.7%)**  |
+| yes                       | 26     | **0 (0%)**      |
 
-1. **Do not change the cap casually.** Each change costs a dozen production builds to evaluate, and anything less is a coin flip read as a result. That is how 6144, uncapped and 4096 each got declared fixed.
-2. **The failure is still there.** A heap cap cannot bound a native allocator, so lowering it only buys the container headroom rather than removing the ceiling. The untried lever is build machine size (`buildMachineType`), which is a spend decision. Tracked on LAC-5214.
+At the old rate, zero failures in 26 builds happens by luck about **3 in 10,000** times. The same
+holds on `shipkit-www`, which got the flag via LAC-5488: zero memory failures since.
 
-So treat a failed build as the infrastructure until the error code says otherwise, and read that code before you read the diff:
+That PR was filed to fix build-_cache size_, not memory, and the memory win was never recognized.
+The mechanism is straightforward in hindsight: writing a persistent Turbopack cache means holding
+and serializing the whole module graph during the build, on top of compiling it. Skipping the write
+on Vercel removes that second copy.
+
+A local measurement agrees that the build was never inherently an 8GB build. A full production
+build on a 16GB machine, cache write _enabled_, peaks at **3.5GB** total RSS across the process
+tree, and it is concentrated in a single `next-build` process. `cpus: 1` is doing its job, since
+the page-data workers are 16-78MB each.
+
+Three consequences, and they are the point of this section:
+
+1. **Do not change the cap casually.** Each change costs a dozen production builds to evaluate, and
+   anything less is a coin flip read as a result. That is how 6144, uncapped and 4096 each got
+   declared fixed. 4096 is now comfortable against a measured 3.5GB peak; leave it alone.
+2. **`out_of_memory` is no longer automatically infrastructure.** On a repo that already has
+   `turbopackFileSystemCacheForBuild: process.env.VERCEL !== "1"`, an OOM is new information and
+   worth reading. Redeploy-do-not-debug was the right reflex before 2026-10-25 and is the wrong one
+   now.
+3. **On a Turbopack repo that OOMs and lacks the flag, add the flag.** That is the fix, not a cap
+   and not a bigger builder. It does not apply to the `--webpack` members of the family
+   (`bones`, `lash-www`, `TOH-new`), whose OOMs, where they exist, are a different mechanism.
+
+So read the error code before you read the diff, and let it tell you which case you are in:
 
 ```bash
-vercel inspect <deployment-url>   # errorCode: out_of_memory -> redeploy, do not debug
+vercel inspect <deployment-url>   # out_of_memory + no FS-cache flag -> add the flag
+                                  # out_of_memory + flag present     -> real regression, read it
+                                  # anything else                    -> your diff
 ```
 
 Validate any build change against the production target, which enables more features and prerenders more pages than a preview, without touching the live alias:
