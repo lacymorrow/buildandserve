@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * `isAdmin` path 2 in `src/server/services/admin-service.ts` is
- * `user?.role === "admin"`, with no `emailVerified` condition attached. So the
+ * `isAdmin` path 2 in `src/server/services/admin-service.ts` grants on
+ * `role === "admin"`, with no `emailVerified` condition attached. So the
  * `role` column on a user row is admin, directly, and whoever can write it
  * decides who runs the install.
  *
@@ -128,7 +128,13 @@ describe("what the deletion was allowed to take with it", () => {
   it("left the admin check reading the role column, which is why this matters", () => {
     // If this assertion ever fails, the census above is measuring the wrong
     // column and needs rewriting against whatever replaced it.
+    //
+    // Matched as a pattern rather than a literal because LAC-5087 replaced the
+    // single `findFirst` row with a fold over every row the email matches, so
+    // the comparison moved from `user?.role` to a per-candidate predicate. What
+    // this test is guarding did not move: path 2 still grants on the `role`
+    // column alone, with no `emailVerified` condition attached.
     const adminService = stripComments(readSource("src/server/services/admin-service.ts"));
-    expect(adminService).toContain('user?.role === "admin"');
+    expect(adminService).toMatch(/\.role === "admin"/);
   });
 });

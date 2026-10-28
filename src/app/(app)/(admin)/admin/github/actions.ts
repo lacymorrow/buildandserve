@@ -29,7 +29,10 @@ const callerIsAdmin = async () => {
   if (!email) {
     return false;
   }
-  return await isAdmin({ email });
+  // The user id goes along with the email so `isAdmin` can resolve this
+  // caller by primary key instead of by an address that may name more than
+  // one row (LAC-5087).
+  return await isAdmin({ email, userId: session?.user?.id });
 };
 
 const unauthorized = { success: false, error: "Unauthorized: Admin access required" } as const;

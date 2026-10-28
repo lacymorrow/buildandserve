@@ -1156,6 +1156,11 @@
           "target": "~/src/server/services/auth-service.ts"
         },
         {
+          "path": "src/server/services/user-identity.ts",
+          "type": "registry:lib",
+          "target": "~/src/server/services/user-identity.ts"
+        },
+        {
           "path": "src/server/services/user-service.ts",
           "type": "registry:lib",
           "target": "~/src/server/services/user-service.ts"
@@ -1756,6 +1761,11 @@
           "path": "src/config/admin-config.ts",
           "type": "registry:lib",
           "target": "~/src/config/admin-config.ts"
+        },
+        {
+          "path": "src/server/services/user-identity.ts",
+          "type": "registry:lib",
+          "target": "~/src/server/services/user-identity.ts"
         },
         {
           "path": "src/server/services/admin-service.ts",

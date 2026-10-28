@@ -79,9 +79,11 @@ describe("admin GitHub actions authorization", () => {
       expect(result.error).toMatch(/admin/i);
       expect(mocks.grantGitHubAccess).not.toHaveBeenCalled();
       expect(mocks.insert).not.toHaveBeenCalled();
-      // The gate consults the real admin service with the session's own email,
-      // never an address supplied by the caller.
-      expect(mocks.isAdmin).toHaveBeenCalledWith({ email: "user@example.com" });
+      // The gate consults the real admin service with the session's own email
+      // and id, never an address supplied by the caller. The id matters: it
+      // lets `isAdmin` resolve the caller by primary key rather than by an
+      // email that may name more than one row (LAC-5087).
+      expect(mocks.isAdmin).toHaveBeenCalledWith({ email: "user@example.com", userId: "user-1" });
     });
 
     it("refuses a session that carries no email, without consulting the admin service", async () => {
@@ -141,7 +143,7 @@ describe("admin GitHub actions authorization", () => {
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/admin/i);
       expect(mocks.revokeGitHubAccess).not.toHaveBeenCalled();
-      expect(mocks.isAdmin).toHaveBeenCalledWith({ email: "user@example.com" });
+      expect(mocks.isAdmin).toHaveBeenCalledWith({ email: "user@example.com", userId: "user-1" });
     });
 
     it("revokes for an admin", async () => {

@@ -19,7 +19,7 @@ export async function useDashboardData() {
 
   const [isUserAdmin, gitHubStatus, hasVercelConnection, isCustomer, isSubscribed] =
     await Promise.all([
-      isAdmin({ email: session.user.email || "" }),
+      isAdmin({ email: session.user.email || "", userId }),
       getGitHubConnectionStatus(userId),
       checkVercelConnection(userId),
       PaymentService.hasUserPurchasedVariant({

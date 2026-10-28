@@ -13,6 +13,7 @@ import {
   isGitHubCredentialRejected,
   pendingCollaboratorEmail,
 } from "@/server/services/github/github-service";
+import { findUserByEmail, findUsersByEmail } from "@/server/services/user-identity";
 import { userService } from "@/server/services/user-service";
 import type { User } from "@/types/user";
 
@@ -101,16 +102,18 @@ export const authOptions: NextAuthConfig = {
        * first-time sign-up links to nothing, so there is nothing to steal.
        */
       if (account && account.provider !== "credentials" && user.email) {
-        const existing = await db?.query.users.findFirst({
-          where: eq(users.email, user.email.toLowerCase()),
-          columns: { id: true },
-        });
+        /*
+         * Every row, not the first one. `shipkit_user.email` has no unique
+         * index on production, so an unordered `findFirst` here returned one
+         * of several possible owners and the `existing.id !== user.id`
+         * comparison below came out differently depending on which (LAC-5087).
+         * The question is whether *any* account other than this one already
+         * holds the address.
+         */
+        const existingOwners = await findUsersByEmail(user.email);
+        const ownedByAnotherAccount = existingOwners.some((owner) => owner.id !== user.id);
 
-        if (
-          existing &&
-          existing.id !== user.id &&
-          !providerAssertsVerifiedEmail(account.provider, profile)
-        ) {
+        if (ownedByAnotherAccount && !providerAssertsVerifiedEmail(account.provider, profile)) {
           logger.warn("Refused to link OAuth account: provider did not verify the email", {
             provider: account.provider,
             email: user.email,
@@ -162,10 +165,11 @@ export const authOptions: NextAuthConfig = {
           try {
             // When linking accounts, user.id is the GitHub profile ID, not the database user ID
             // We need to find the existing user by email to update the correct record
-            const existingUser = await db?.query.users.findFirst({
-              where: eq(users.email, user.email),
-              columns: { id: true },
-            });
+            // Ordered, and lowercased. This was an unordered `findFirst` on
+            // the raw address, so it both missed rows stored lowercase and
+            // picked arbitrarily among duplicates. Its answer is the row the
+            // GitHub username gets written to (LAC-5087).
+            const existingUser = await findUserByEmail(user.email);
 
             const targetUserId = existingUser?.id ?? user.id;
 
@@ -388,14 +392,10 @@ export const authOptions: NextAuthConfig = {
         // Fetch the updated user from database by email (user.id may be GitHub profile ID, not DB ID)
         // The signIn callback already stored the username, so we just need to retrieve it
         try {
-          const updatedUser = await db?.query.users.findFirst({
-            where: eq(users.email, user.email),
-            columns: {
-              id: true,
-              githubUsername: true,
-              metadata: true,
-            },
-          });
+          // Same fix as the signIn callback above: ordered and lowercased,
+          // because this row's id is what the metadata write below targets
+          // (LAC-5087).
+          const updatedUser = await findUserByEmail(user.email);
 
           if (updatedUser?.githubUsername) {
             token.githubUsername = updatedUser.githubUsername;

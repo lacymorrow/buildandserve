@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => {
     getPayloadClient: vi.fn(),
     envFlags: { NEXT_PUBLIC_FEATURE_PAYLOAD_ENABLED: false },
     ensureUserExists: vi.fn(),
+    findUserByEmail: vi.fn(),
+    findUsersByEmail: vi.fn(),
     signIn: vi.fn(),
     signOut: vi.fn(),
     dbDeleteWhere: vi.fn(),
@@ -40,6 +42,11 @@ vi.mock("@/server/auth", () => ({
 
 vi.mock("@/server/services/user-service", () => ({
   userService: { ensureUserExists: mocks.ensureUserExists },
+}));
+
+vi.mock("@/server/services/user-identity", () => ({
+  findUserByEmail: mocks.findUserByEmail,
+  findUsersByEmail: mocks.findUsersByEmail,
 }));
 
 // `db.update()` re-applies dbSet's implementation on every call, so the chain
@@ -335,26 +342,53 @@ describe("AuthService", () => {
       await expect(AuthService.validateCredentials(good)).rejects.toThrow(CREDENTIALS_MSG);
     });
 
-    it("returns a stringified-id user with the payload token and syncs the Shipkit row on success", async () => {
+    it("returns the Shipkit account id, not Payload's, and syncs the row on success", async () => {
       withPayload();
       mocks.payload.login.mockResolvedValue({ user: { id: 7, email: good.email }, token: "jwt" });
+      mocks.findUsersByEmail.mockResolvedValue([{ id: "shipkit-7" }]);
+      mocks.ensureUserExists.mockResolvedValue({ id: "shipkit-7", email: good.email });
 
       const user = await AuthService.validateCredentials(good);
 
+      // `id` is the Shipkit account's, not Payload's 7. Returning Payload's id
+      // put a foreign id into the session and, via `ensureUserExists`, minted
+      // `shipkit_user` rows keyed on it (LAC-5087).
       expect(user).toEqual({
-        id: "7",
+        id: "shipkit-7",
         name: good.email,
         email: good.email,
         emailVerified: null,
         image: null,
         payloadToken: "jwt",
       });
+      // Exactly two keys, and the id is a fresh uuid rather than Payload's 7.
+      //
+      // `ensureUserExists` writes any defined `name` or `image` onto the row it
+      // finds, and the only values this call site has are the email address and
+      // `null`, so passing them rewrote `users.name` to the email and cleared
+      // the avatar on every sign-in. Harmless until this branch keyed the
+      // update on the row instead of on `authUser.id`, which armed it.
+      //
+      // The id is only read on the create branch, and offering Payload's id
+      // there is the provenance of the production rows "1" and "2" (LAC-5087).
+      // Nothing correlates the two tables by id, so it is a uuid now.
       expect(mocks.ensureUserExists).toHaveBeenCalledWith({
-        id: "7",
+        id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
         email: good.email,
-        name: good.email,
-        image: null,
       });
+      expect(mocks.ensureUserExists).not.toHaveBeenCalledWith(expect.objectContaining({ id: "7" }));
+    });
+
+    it("refuses to sign in when the email matches more than one Shipkit account", async () => {
+      // Four emails on production have duplicate rows (LAC-5087). Nothing in a
+      // Payload login says which of them it should authenticate as, and the row
+      // chosen would carry that account's payments, teams and files.
+      withPayload();
+      mocks.payload.login.mockResolvedValue({ user: { id: 7, email: good.email }, token: "jwt" });
+      mocks.findUsersByEmail.mockResolvedValue([{ id: "row-a" }, { id: "row-b" }]);
+
+      await expect(AuthService.validateCredentials(good)).rejects.toThrow(CREDENTIALS_MSG);
+      expect(mocks.ensureUserExists).not.toHaveBeenCalled();
     });
   });
 

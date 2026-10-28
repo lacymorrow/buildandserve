@@ -26,7 +26,7 @@ export async function getDashboardData() {
   // Run all async operations in parallel
   const [isUserAdmin, gitHubStatus, hasVercelConnection, isCustomer, isSubscribed, kitUpdatedAt] =
     await Promise.all([
-      isAdmin({ email: session.user.email || "" }),
+      isAdmin({ email: session.user.email || "", userId }),
       getGitHubConnectionStatus(userId),
       checkVercelConnection(userId),
       PaymentService.hasUserPurchasedVariant({

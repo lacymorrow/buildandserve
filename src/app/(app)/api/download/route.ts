@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
     const userEmail = session.user.email || "";
 
     const [isUserAdmin, hasPurchased] = await Promise.all([
-      isAdmin({ email: userEmail }),
+      isAdmin({ email: userEmail, userId }),
       PaymentService.hasUserPurchasedVariant({
         userId,
         variantId: siteConfig.store.products.shipkit ?? "",

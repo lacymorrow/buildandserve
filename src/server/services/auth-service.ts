@@ -12,6 +12,7 @@ import { signInSchema } from "@/lib/schemas/auth";
 import { signIn, signOut } from "@/server/auth";
 import { db } from "@/server/db";
 import { users } from "@/server/db/schema";
+import { findUserByEmail, findUsersByEmail } from "@/server/services/user-identity";
 import { userService } from "@/server/services/user-service";
 import type { User, UserRole } from "@/types/user";
 
@@ -127,14 +128,38 @@ export const AuthService = {
       let payloadUser: PayloadUser | null = null;
 
       if (payload) {
+        /*
+         * Match on email first.
+         *
+         * This used to look only by id, and the id here is a `shipkit_user.id`
+         * while Payload assigns its own. So an account that already existed in
+         * Payload under a different id looked absent, and the create below then
+         * tried to add a second Payload user for an address that already had
+         * one. Payload rejects that, the whole call threw, and
+         * `cleanupPartialUserCreation` deleted the Shipkit row on the way out
+         * (LAC-5087).
+         */
         try {
-          payloadUser = (await payload.findByID({
+          const existingByEmail = await payload.find({
             collection: "users",
-            id,
-          })) as unknown as PayloadUser;
-        } catch (_error) {
-          // User doesn't exist in Payload CMS
-          logger.debug(`User ${id} not found in Payload CMS, will create`);
+            where: { email: { equals: email } },
+            limit: 1,
+          });
+          payloadUser = (existingByEmail?.docs?.[0] as unknown as PayloadUser) ?? null;
+        } catch (error) {
+          logger.debug(`Payload lookup by email failed for ${email}`, error);
+        }
+
+        if (!payloadUser) {
+          try {
+            payloadUser = (await payload.findByID({
+              collection: "users",
+              id,
+            })) as unknown as PayloadUser;
+          } catch (_error) {
+            // User doesn't exist in Payload CMS
+            logger.debug(`User ${id} not found in Payload CMS, will create`);
+          }
         }
       } else {
         logger.debug("Payload CMS is not available, proceeding without it");
@@ -445,6 +470,28 @@ export const AuthService = {
         throw new Error("User already exists with this email");
       }
 
+      /*
+       * Payload is not the only place an account can already exist. The check
+       * above only sees Payload's `users` collection. An address that signed
+       * up through OAuth writes a `shipkit_user` row and no Payload row, so it
+       * looked unused here. Registering against it then handed the registrant a
+       * Payload password for somebody else's account: `validateCredentials`
+       * reconciles on email, so the next sign-in resolved to the OAuth owner's
+       * row. Payload's `auth: true` carries no `verify`, so nothing else stood
+       * in the way (LAC-5087).
+       *
+       * Refuse instead. Adding a password to an existing account is an
+       * authenticated operation and does not belong on the signup path.
+       */
+      const existingShipkitUser = await findUserByEmail(email);
+      if (existingShipkitUser) {
+        logger.warn("Refused credentials signup for an email that already has an account", {
+          email,
+          userId: existingShipkitUser.id,
+        });
+        throw new Error("User already exists with this email");
+      }
+
       // Generate a consistent ID for both databases
       const userId = this.generateConsistentId();
       // logger.info(`Generated consistent ID ${userId} for new user`);
@@ -711,26 +758,91 @@ export const AuthService = {
           throw new Error(STATUS_CODES.CREDENTIALS.message);
         }
 
-        // Create a user object to return to NextAuth
+        /*
+         * Refuse an email that more than one Shipkit account answers to.
+         *
+         * Production has four such emails (LAC-5087), and there is nothing in
+         * a Payload login that says which of the matching rows it should
+         * authenticate as. Picking one would be picking at random, and the row
+         * it picked would carry that account's payments, teams and files. Fail
+         * closed until the duplicates are merged.
+         *
+         * Reported as a credentials error on purpose: "your email has two
+         * rows" is not the caller's to act on and not worth leaking. The outer
+         * catch re-throws that message unchanged, so the caller sees the same
+         * generic failure as a wrong password. The detail is in the log above.
+         */
+        const matchingShipkitUsers = await findUsersByEmail(result.user.email);
+        if (matchingShipkitUsers.length > 1) {
+          logger.error("Refusing credentials sign-in: email matches more than one account", {
+            email: result.user.email,
+            rowCount: matchingShipkitUsers.length,
+            userIds: matchingShipkitUsers.map((row) => row.id),
+          });
+          throw new Error(STATUS_CODES.CREDENTIALS.message);
+        }
+
+        /*
+         * Reconcile against the Shipkit account before returning, and return
+         * *its* id.
+         *
+         * `result.user.id` is Payload's id for this account, not a
+         * `shipkit_user.id`. Handing it to NextAuth as `user.id` put a foreign
+         * id into the JWT, the session, and every `isAdmin({ userId })` call,
+         * and handing it to `ensureUserExists` as the id to insert under is how
+         * production ended up with `shipkit_user` rows whose ids are the
+         * literal strings "1" and "2": second rows for emails that already had
+         * an account (LAC-5087).
+         *
+         * `ensureUserExists` matches on email and returns the canonical row, so
+         * taking its id both keeps the session pointed at a real Shipkit
+         * account and stops a duplicate from being minted the next time someone
+         * signs in with credentials against an address that already has an
+         * OAuth account.
+         *
+         * This runs after a successful authentication, so a failure here is an
+         * infrastructure fault, not a bad credential -- it falls through to
+         * AUTH_ERROR below rather than being reported as an invalid password.
+         */
+        /*
+         * No `name` and no `image` on purpose, which is a change in behaviour
+         * even though the argument list is shorter.
+         *
+         * Payload has no profile fields here, so the only values this call site
+         * could pass are the email address and `null`. `ensureUserExists`
+         * treats a defined value as an assertion and writes it, so passing
+         * them would rewrite `users.name` to the email string and clear
+         * `users.image` on every credentials sign-in, wiping any display name
+         * set at /settings/profile and any avatar inherited from an OAuth
+         * account on the same row.
+         *
+         * It did not do that before this branch only because the update was
+         * keyed on `authUser.id` and so matched no row; fixing that key is what
+         * armed it. `undefined` leaves `needsUpdate` false and the row alone.
+         * Profile sync has its own path (`ensureUserSynchronized`), which is
+         * handed real values by a caller that has them.
+         *
+         * The `id` is a fresh uuid rather than `String(result.user.id)` for the
+         * same reason the return value changed. It is only read on the create
+         * branch, where Payload has a row and Shipkit does not, and offering
+         * Payload's id there is the exact provenance of the production rows
+         * whose ids are the literal strings "1" and "2". Nothing correlates the
+         * two tables by id: every lookup here is by email. So Payload ids no
+         * longer enter the column at all.
+         */
+        const shipkitUser = await userService.ensureUserExists({
+          id: AuthService.generateConsistentId(),
+          email: result.user.email,
+        });
+
         const user = {
-          id: String(result.user.id),
+          id: shipkitUser.id,
           name: result.user.email,
           email: result.user.email,
           emailVerified: null,
           image: null,
           payloadToken: result.token,
         };
-
-        // Ensure the user exists in the Shipkit database. This runs after a
-        // successful authentication, so a failure here is an infrastructure
-        // fault, not a bad credential -- it falls through to AUTH_ERROR below
-        // rather than being reported as an invalid password.
-        await userService.ensureUserExists({
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          image: user.image,
-        });
 
         // logger.info("User authenticated successfully:", user.id);
         return user;
@@ -937,6 +1049,17 @@ export const AuthService = {
         return { error: "User with this email already exists" };
       }
 
+      // Payload is not the only place an account can already exist; see the
+      // matching note in `signUpWithCredentials` (LAC-5087).
+      const existingShipkitUser = await findUserByEmail(userData.email);
+      if (existingShipkitUser) {
+        logger.warn("Refused CMS user creation for an email that already has an account", {
+          email: userData.email,
+          userId: existingShipkitUser.id,
+        });
+        return { error: "User with this email already exists" };
+      }
+
       // Generate a consistent ID for the new user
       const userId = this.generateConsistentId();
 
@@ -1066,12 +1189,14 @@ export const AuthService = {
           token: result.token,
         };
 
-        // Ensure the user exists in the Shipkit database
+        // Ensure the user exists in the Shipkit database.
+        // No `name`/`image` for the same reason as `validateCredentials`: both
+        // would be the email address and `null`, and this is a sign-in, so the
+        // row it finds already has whatever the owner set. This function has no
+        // caller in `src` today; fixed anyway because it is the same path.
         await userService.ensureUserExists({
           id: user.id,
           email: user.email,
-          name: user.name,
-          image: null,
         });
 
         return { user };

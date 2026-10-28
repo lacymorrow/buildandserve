@@ -18,7 +18,9 @@ const navLinks = [
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
   const userIsAdmin =
-    session && "user" in session ? await isAdmin({ email: session?.user?.email }) : false;
+    session && "user" in session
+      ? await isAdmin({ email: session?.user?.email, userId: session?.user?.id })
+      : false;
 
   if (!userIsAdmin) {
     console.warn(
