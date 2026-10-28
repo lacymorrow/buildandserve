@@ -1520,15 +1520,21 @@
           "target": "~/src/server/actions/contact.ts"
         },
         {
+          "path": "src/server/services/contact-test-routing.ts",
+          "type": "registry:lib",
+          "target": "~/src/server/services/contact-test-routing.ts"
+        },
+        {
           "path": "src/types/contact.ts",
           "type": "registry:lib",
           "target": "~/src/types/contact.ts"
         }
       ],
       "envVars": {
-        "RESEND_API_KEY": ""
+        "RESEND_API_KEY": "",
+        "CONTACT_TEST_RECIPIENT": ""
       },
-      "docs": "Contact page with form that sends emails via Resend. Set `RESEND_API_KEY` to enable email delivery. The form includes name, contact info, message, and optional newsletter opt-in."
+      "docs": "Contact page with form that sends emails via Resend. Set `RESEND_API_KEY` to enable email delivery. The form includes name, contact info, message, and optional newsletter opt-in. Submissions from a sender at `test.com` or `example.com` are treated as tests: they go to `CONTACT_TEST_RECIPIENT` (falling back to `ADMIN_EMAIL`) with a `[TEST]` subject prefix and no newsletter signup, so you can exercise a live form without mailing the site owner."
     },
     {
       "name": "waitlist",
