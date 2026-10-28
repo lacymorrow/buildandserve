@@ -89,3 +89,15 @@ Per the project owner's 2026-06-23 direction, do not start the P1 security
 fixes (001-005) until the characterization-test plans (008, 009) are landed.
 Those plans pin the current behavior of `payment-service` and `auth-service`
 so the behavioral fixes that follow have a safety net.
+
+## Plans added after the 2026-06-11 audit
+
+The numbered set above came from one `/improve` run and shares its status
+table. Later plans are standalone and track their own state:
+
+- **019** [`019-history-secret-scrub.md`](./019-history-secret-scrub.md):
+  git-history secret scrub, blocked on provider rotation
+  ([LAC-3163](/LAC/issues/LAC-3163)).
+- **020** [`020-feature-exercisability-audit.md`](./020-feature-exercisability-audit.md):
+  which of the 51 declared features can actually be exercised, and the gap
+  backlog that follows ([LAC-4772](/LAC/issues/LAC-4772)).
