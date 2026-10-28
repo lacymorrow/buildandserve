@@ -31,6 +31,50 @@ Payload CMS has its own schema management — it handles migrations for its coll
 
 ### Upgrading an existing database
 
+#### Adding the `customer` table
+
+`customers` is one row per paying customer per payment provider, written only by
+`upsertCustomer` in `src/server/services/payment-service.ts` from the Lemon
+Squeezy and Stripe webhook handlers. It is separate from `payments`, which
+records events, and from `users`, which records accounts on one deployment.
+`email` is the key that joins a customer across Shipkit deployments sharing a
+database; `(provider, provider_customer_id)` is the key that makes a replayed
+webhook idempotent.
+
+Fresh installs get it from `db:push`. An existing database needs this, with
+`shipkit` replaced by your `DB_PREFIX`:
+
+```sql
+CREATE TABLE "shipkit_customer" (
+  "id" serial PRIMARY KEY NOT NULL,
+  "email" varchar(255),
+  "provider" varchar(50) NOT NULL,
+  "provider_customer_id" varchar(255) NOT NULL,
+  "product" text,
+  "plan" text,
+  "status" varchar(50),
+  "first_paid_at" timestamp with time zone,
+  "last_paid_at" timestamp with time zone,
+  "source_app" varchar(255),
+  "created_at" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+  "updated_at" timestamp with time zone
+);
+CREATE UNIQUE INDEX "customer_provider_customer_id_idx"
+  ON "shipkit_customer" USING btree ("provider","provider_customer_id");
+CREATE INDEX "customer_email_idx" ON "shipkit_customer" USING btree ("email");
+```
+
+Reversing it is `DROP TABLE "shipkit_customer";`. Nothing reads the table yet, so
+dropping it loses recorded customers and breaks nothing else.
+
+The unique index is load-bearing. Without it, the `ON CONFLICT (provider,
+provider_customer_id)` clause in `upsertCustomer` has no arbiter, so Postgres
+rejects the statement outright with `42P10` rather than inserting anything. That
+error is absorbed into the function's `null` return, so the symptom is an empty
+`customer` table and a logged query failure on every webhook, not duplicate rows.
+
+#### Clearing the `users.email_verified` default
+
 `users.email_verified` no longer defaults to `CURRENT_TIMESTAMP`. It defaults to NULL, so a row
 that never says anything about verification reads as unverified. This matters because
 `isAdmin()` grants admin on an `ADMIN_EMAIL` / `ADMIN_DOMAINS` match only for an account whose

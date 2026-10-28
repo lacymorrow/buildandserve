@@ -22,11 +22,12 @@
  * @performance Caches payment data to reduce API calls
  */
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { siteConfig } from "@/config/site-config";
 import { logger } from "@/lib/logger";
 import { paymentMetadataGrantsEntitlement } from "@/lib/payments/test-mode";
 import { safeDbExecute } from "@/server/db";
-import { type Payment, payments, users } from "@/server/db/schema";
+import { type Customer, customers, type Payment, payments, users } from "@/server/db/schema";
 import {
   getEnabledProviders,
   getProvider,
@@ -198,6 +199,59 @@ const rowGrantsEntitlement = (
   status: string | null | undefined,
   metadata: Record<string, unknown>
 ): boolean => grantsEntitlement(status) && paymentMetadataGrantsEntitlement(metadata);
+
+/**
+ * One payment event, reduced to the fields the `customers` row cares about.
+ *
+ * Everything except `provider` and `providerCustomerId` is optional because the
+ * three providers disagree on what a webhook carries. A field left `undefined`
+ * or `null` never erases a value already on the row.
+ */
+export interface UpsertCustomerInput {
+  /** `"lemonsqueezy"`, `"stripe"`, `"polar"`. Half of the idempotency key. */
+  provider: string;
+  /** The provider's own customer id. Without it there is no safe key, so the write is skipped. */
+  providerCustomerId: string | number | null | undefined;
+  email?: string | null;
+  product?: string | null;
+  plan?: string | null;
+  status?: string | null;
+  /** When this payment happened. Advances `lastPaidAt`, and seeds `firstPaidAt` on insert. */
+  paidAt?: Date | string | number | null;
+  /**
+   * Only for backfills replaying history out of order. A value earlier than the
+   * stored `firstPaidAt` moves it back; nothing moves it forward.
+   */
+  firstPaidAt?: Date | string | number | null;
+  /** Which deployment saw the payment. Defaults to this app's name. */
+  sourceApp?: string | null;
+}
+
+/**
+ * Coerce a provider timestamp to a Date, or null if it is not one.
+ *
+ * Providers send three shapes: an ISO string (Lemon Squeezy), unix seconds
+ * (Stripe), or nothing. A malformed value has to become `null` rather than an
+ * `Invalid Date`, because an Invalid Date reaches Postgres as a bind-parameter
+ * error and would take the whole webhook down with it.
+ */
+const toDate = (value: Date | string | number | null | undefined): Date | null => {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  // A number is unix *seconds*, which is what Stripe sends on every timestamp
+  // field. No caller passes milliseconds; treating a number as seconds
+  // unconditionally keeps this one rule instead of guessing by magnitude.
+  const date = typeof value === "number" ? new Date(value * 1000) : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const normalizeEmail = (email: string | null | undefined): string | null => {
+  const trimmed = email?.trim().toLowerCase();
+  // Not `trimmed ?? null`: an email of "" or "   " must become null, and `??`
+  // would keep the empty string, which would then occupy the join key.
+  if (!trimmed) return null;
+  return trimmed;
+};
 
 // Convert class to object with functions to satisfy linter
 const PaymentService = {
@@ -694,6 +748,112 @@ const PaymentService = {
     } catch (error) {
       logger.error("Error creating payment", { error, orderId: data.orderId });
       throw error;
+    }
+  },
+
+  /**
+   * Records or refreshes the customer behind a payment event.
+   *
+   * Idempotent on (`provider`, `providerCustomerId`): the same webhook replayed,
+   * or four events from one checkout, produce one row. `firstPaidAt` is written
+   * on insert and only ever moves earlier; `lastPaidAt` only ever moves later.
+   * Every other provider field overwrites only when the event actually supplies
+   * one, so a sparse Stripe event cannot blank a product name a Lemon Squeezy
+   * order already recorded.
+   *
+   * **This function never throws.** It is called from webhook handlers, where a
+   * thrown error becomes a 500, and a 500 makes the provider retry a payment
+   * that already succeeded. A customer row is worth less than that, so every
+   * failure path logs and returns null.
+   *
+   * @returns The stored row, or null when there was no usable key, no database,
+   *   or the write failed.
+   */
+  async upsertCustomer(input: UpsertCustomerInput): Promise<Customer | null> {
+    try {
+      const providerCustomerId =
+        input.providerCustomerId === null || input.providerCustomerId === undefined
+          ? null
+          : String(input.providerCustomerId).trim() || null;
+
+      if (!providerCustomerId) {
+        // Not an error. Several provider events legitimately carry no customer
+        // id (a guest Lemon Squeezy order, a payment intent with no customer),
+        // and there is no key to make the write idempotent on.
+        logger.debug("Skipping customer upsert: provider sent no customer id", {
+          provider: input.provider,
+          email: normalizeEmail(input.email),
+        });
+        return null;
+      }
+
+      if (!input.provider) {
+        logger.warn("Skipping customer upsert: no provider", { providerCustomerId });
+        return null;
+      }
+
+      const paidAt = toDate(input.paidAt);
+      const firstPaidAt = toDate(input.firstPaidAt) ?? paidAt;
+      const email = normalizeEmail(input.email);
+      const sourceApp = input.sourceApp ?? siteConfig.name;
+
+      return await safeDbExecute(async (db) => {
+        const [row] = await db
+          .insert(customers)
+          .values({
+            provider: input.provider,
+            providerCustomerId,
+            email,
+            product: input.product ?? null,
+            plan: input.plan ?? null,
+            status: input.status ?? null,
+            firstPaidAt,
+            lastPaidAt: paidAt,
+            sourceApp,
+          })
+          .onConflictDoUpdate({
+            target: [customers.provider, customers.providerCustomerId],
+            set: {
+              /*
+               * LEAST and GREATEST ignore NULL arguments in Postgres (they
+               * return NULL only when every argument is NULL), which is exactly
+               * the semantics wanted here: an event with no timestamp leaves
+               * both columns alone, and the first event to carry one sets them.
+               */
+              firstPaidAt: sql`LEAST(${customers.firstPaidAt}, excluded.first_paid_at)`,
+              lastPaidAt: sql`GREATEST(${customers.lastPaidAt}, excluded.last_paid_at)`,
+              // COALESCE(excluded, stored): the newest non-null value wins, and
+              // an event that omits a field cannot blank it.
+              email: sql`COALESCE(excluded.email, ${customers.email})`,
+              product: sql`COALESCE(excluded.product, ${customers.product})`,
+              plan: sql`COALESCE(excluded.plan, ${customers.plan})`,
+              status: sql`COALESCE(excluded.status, ${customers.status})`,
+              // Reversed on purpose: `sourceApp` records where the customer was
+              // acquired, so the first deployment to see them keeps the credit.
+              sourceApp: sql`COALESCE(${customers.sourceApp}, excluded.source_app)`,
+              // `$onUpdate` only fires for a Drizzle .update(), not for the
+              // update half of an upsert, so this one is set by hand.
+              updatedAt: new Date(),
+            },
+          })
+          .returning();
+
+        logger.debug("Customer upserted", {
+          customerId: row?.id,
+          provider: input.provider,
+          providerCustomerId,
+        });
+
+        return row ?? null;
+      }, null);
+    } catch (error) {
+      // safeDbExecute already absorbs database errors; this catches everything
+      // else so no shape of bad provider payload can reach the handler.
+      logger.error("Error upserting customer", {
+        error,
+        provider: input.provider,
+      });
+      return null;
     }
   },
 

@@ -8,6 +8,7 @@ import { logger } from "@/lib/logger";
 import { isLiveEntitlementOnly, isTestModeOrder } from "@/lib/payments/test-mode";
 import { db } from "@/server/db";
 import { payments, users } from "@/server/db/schema";
+import { PaymentService } from "@/server/services/payment-service";
 import { userService } from "@/server/services/user-service";
 
 // Types for webhook payload structure
@@ -151,6 +152,37 @@ function verifyWebhookSignature(rawBody: string, signature: string): boolean {
  */
 function isTestModeEvent(payload: WebhookPayload): boolean {
   return isTestModeOrder(payload.meta) || isTestModeOrder(payload.data?.attributes);
+}
+
+/**
+ * Mirror the paying customer into the `customers` table.
+ *
+ * Lemon Squeezy stamps `customer_id` on order and subscription attributes; it
+ * is the provider's stable customer key and so the idempotency key here. Events
+ * that omit it are skipped inside `upsertCustomer`.
+ *
+ * Only reachable after signature verification in POST, and deliberately not
+ * awaited for its result: `upsertCustomer` never throws, so a customer-table
+ * failure cannot turn into a 500 and a Lemon Squeezy retry of a payment that
+ * already succeeded.
+ */
+async function recordCustomer(fields: {
+  customerId?: number | string | null;
+  email?: string | null;
+  product?: string | null;
+  plan?: string | null;
+  status?: string | null;
+  paidAt?: string | number | null;
+}): Promise<void> {
+  await PaymentService.upsertCustomer({
+    provider: "lemonsqueezy",
+    providerCustomerId: fields.customerId,
+    email: fields.email,
+    product: fields.product,
+    plan: fields.plan,
+    status: fields.status,
+    paidAt: fields.paidAt,
+  });
 }
 
 /**
@@ -326,6 +358,15 @@ async function handleOrderCreated(payload: WebhookPayload): Promise<void> {
     });
   });
 
+  await recordCustomer({
+    customerId: attributes.customer_id,
+    email: attributes.user_email,
+    product: attributes.first_order_item?.product_name,
+    plan: attributes.first_order_item?.variant_name,
+    status: "paid",
+    paidAt: attributes.created_at,
+  });
+
   logger.info("Order processed successfully", {
     orderId: data.id,
     userId,
@@ -343,6 +384,14 @@ async function handleOrderRefunded(payload: WebhookPayload): Promise<void> {
   logger.info("Processing order_refunded webhook", {
     orderId: data.id,
     refundedAt: attributes.refunded_at,
+  });
+
+  // Ahead of the payment update on purpose: that update throws when no payment
+  // row matches, and the customer's status should flip to refunded either way.
+  await recordCustomer({
+    customerId: attributes.customer_id,
+    email: attributes.user_email,
+    status: "refunded",
   });
 
   // Update payment status using transaction
@@ -424,6 +473,15 @@ async function handleSubscriptionCreated(payload: WebhookPayload): Promise<void>
     });
   });
 
+  await recordCustomer({
+    customerId: attributes.customer_id,
+    email: attributes.user_email,
+    product: attributes.product_name,
+    plan: attributes.variant_name,
+    status: attributes.status,
+    paidAt: attributes.created_at,
+  });
+
   logger.info("Subscription created successfully", {
     subscriptionId: data.id,
     userId,
@@ -445,6 +503,16 @@ async function handleSubscriptionStatusChange(
     subscriptionId: data.id,
     status: attributes.status,
     cancelled: attributes.cancelled,
+  });
+
+  // Same reason as the refund path: the lookup below throws when there is no
+  // matching payment row, and the status change is still worth recording.
+  await recordCustomer({
+    customerId: attributes.customer_id,
+    email: attributes.user_email,
+    product: attributes.product_name,
+    plan: attributes.variant_name,
+    status: attributes.cancelled ? "cancelled" : attributes.status,
   });
 
   // Update subscription status using transaction
@@ -570,6 +638,14 @@ async function handleSubscriptionPayment(
         created_at: attributes.created_at,
       }),
     });
+  });
+
+  await recordCustomer({
+    customerId: attributes.customer_id,
+    email: attributes.user_email,
+    status: eventName === "subscription_payment_success" ? "paid" : "payment_failed",
+    // Only a successful invoice may advance lastPaidAt.
+    paidAt: eventName === "subscription_payment_success" ? attributes.created_at : null,
   });
 
   logger.info(`Subscription payment ${eventName} processed successfully`, {

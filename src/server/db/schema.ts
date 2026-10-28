@@ -7,7 +7,7 @@
  *
  * Key entities:
  * - Authentication: users, accounts, sessions, verificationTokens
- * - Payments: plans, payments, subscriptions, usage
+ * - Payments: plans, payments, customers, subscriptions, usage
  * - Teams: teams, teamMembers, invitations
  * - API Management: apiKeys, usage tracking
  * - Features: waitlist, analytics
@@ -32,6 +32,7 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
@@ -107,6 +108,63 @@ export type NewPayment = typeof payments.$inferInsert;
 export const paymentsRelations = relations(payments, ({ one }) => ({
   user: one(users, { fields: [payments.userId], references: [users.id] }),
 }));
+
+/**
+ * Customers table - one row per paying customer per payment provider.
+ *
+ * @remarks
+ * This is deliberately *not* the `users` table and deliberately *not* the
+ * `payments` table. `payments` records events; `users` records accounts on this
+ * one deployment. A customer is the person who paid, tracked across every
+ * Shipkit downstream that shares this database, which is why `email` is the
+ * join key and `sourceApp` records which deployment saw the payment.
+ *
+ * Idempotency lives on (`provider`, `providerCustomerId`): a provider replaying
+ * the same webhook, or sending four events for one checkout, must land one row.
+ * Every provider-supplied field other than those two is nullable, because the
+ * three providers disagree on what they send. Lemon Squeezy orders carry an
+ * email and a product name; a Stripe `payment_intent.succeeded` may carry
+ * neither.
+ *
+ * @see upsertCustomer in `@/server/services/payment-service` - the only writer
+ */
+export const customers = createTable(
+  "customer",
+  {
+    id: serial("id").primaryKey(),
+    // Stored lowercased by the service so the cross-app join is case-insensitive
+    // without needing a functional index.
+    email: varchar("email", { length: 255 }),
+    provider: varchar("provider", { length: 50 }).notNull(),
+    providerCustomerId: varchar("provider_customer_id", { length: 255 }).notNull(),
+    product: text("product"),
+    plan: text("plan"),
+    status: varchar("status", { length: 50 }),
+    // Set once, on insert. A backfill supplying an earlier date moves it back;
+    // nothing moves it forward.
+    firstPaidAt: timestamp("first_paid_at", { withTimezone: true }),
+    // Always advances to the newest payment seen.
+    lastPaidAt: timestamp("last_paid_at", { withTimezone: true }),
+    sourceApp: varchar("source_app", { length: 255 }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).$onUpdate(() => new Date()),
+  },
+  (customer) => ({
+    // The idempotency key. Index names are database-global in Postgres, so
+    // every name here is prefixed with the table.
+    providerCustomerIdx: uniqueIndex("customer_provider_customer_id_idx").on(
+      customer.provider,
+      customer.providerCustomerId
+    ),
+    // The cross-app join key.
+    emailIdx: index("customer_email_idx").on(customer.email),
+  })
+);
+
+export type Customer = typeof customers.$inferSelect;
+export type NewCustomer = typeof customers.$inferInsert;
 
 export const posts = createTable(
   "post",

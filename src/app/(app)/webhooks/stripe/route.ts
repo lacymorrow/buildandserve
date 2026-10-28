@@ -13,6 +13,50 @@ import { userService } from "@/server/services/user-service";
  * @see https://stripe.com/docs/webhooks/quickstart
  */
 
+/**
+ * The product id behind a subscription item.
+ *
+ * `price.product` is a bare id string on an unexpanded webhook payload and a
+ * `Product` object when the event was configured to expand it. Calling
+ * `.toString()` on it blindly would store the literal "[object Object]", so the
+ * object case is unwrapped and anything else becomes null.
+ */
+function productIdOf(price: Stripe.Price | undefined): string | null {
+  const product = price?.product;
+  if (typeof product === "string") return product;
+  if (product && typeof product === "object" && "id" in product) return product.id;
+  return null;
+}
+
+/**
+ * Mirror the paying customer into the `customers` table.
+ *
+ * Stripe's customer id is the idempotency key. Every call site below already
+ * has the retrieved, non-deleted customer object, so email and name come from
+ * Stripe rather than from anything the buyer typed into a checkout URL.
+ *
+ * Only reachable after `verifyStripeWebhookSignature` in POST.
+ * `upsertCustomer` never throws, so a customer-table failure cannot become a
+ * 500 and make Stripe retry a payment that already succeeded.
+ */
+async function recordCustomer(fields: {
+  customer: Stripe.Customer;
+  product?: string | null;
+  plan?: string | null;
+  status?: string | null;
+  paidAt?: number | null;
+}): Promise<void> {
+  await PaymentService.upsertCustomer({
+    provider: "stripe",
+    providerCustomerId: fields.customer.id,
+    email: fields.customer.email,
+    product: fields.product,
+    plan: fields.plan,
+    status: fields.status,
+    paidAt: fields.paidAt,
+  });
+}
+
 export async function POST(request: Request) {
   const startTime = Date.now();
   logger.info("Stripe webhook request received");
@@ -93,6 +137,13 @@ export async function POST(request: Request) {
                 },
               });
 
+              await recordCustomer({
+                customer,
+                plan: session.mode,
+                status: session.payment_status,
+                paidAt: session.created,
+              });
+
               logger.info("Checkout session payment recorded", {
                 sessionId: session.id,
                 userId: user.id,
@@ -166,6 +217,14 @@ export async function POST(request: Request) {
                   existingPaymentId: existingPayment.id,
                 });
               }
+
+              // Outside the branch above: a replayed intent should still refresh
+              // the customer row, and the upsert is idempotent.
+              await recordCustomer({
+                customer,
+                status: paymentIntent.status,
+                paidAt: paymentIntent.created,
+              });
             }
           } catch (error) {
             logger.error("Error processing payment intent succeeded", {
@@ -202,6 +261,17 @@ export async function POST(request: Request) {
             // Find or create user by email
             const { user } = await userService.findOrCreateUserByEmail(customer.email!, {
               name: customer.name ?? undefined,
+            });
+
+            // Ahead of the active-only branch: a cancellation or a past_due
+            // subscription is exactly the status change worth recording.
+            await recordCustomer({
+              customer,
+              product: productIdOf(subscription.items.data[0]?.price),
+              plan: subscription.items.data[0]?.price.nickname ?? null,
+              status: subscription.status,
+              // Only an active subscription counts as paid.
+              paidAt: subscription.status === "active" ? subscription.start_date : null,
             });
 
             // For active subscriptions, ensure we have a payment record
@@ -285,6 +355,12 @@ export async function POST(request: Request) {
               // Find or create user by email
               const { user } = await userService.findOrCreateUserByEmail(customer.email!, {
                 name: customer.name ?? undefined,
+              });
+
+              await recordCustomer({
+                customer,
+                status: "paid",
+                paidAt: invoice.created,
               });
 
               logger.info("Invoice payment succeeded", {
