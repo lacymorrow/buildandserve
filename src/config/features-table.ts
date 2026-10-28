@@ -348,11 +348,6 @@ const table = {
     disable: "DISABLE_C15T",
     docs: "https://consent.io",
   },
-  CONSENT_MANAGER: {
-    label: "Consent manager",
-    anyOf: ["C15T", { enable: "ENABLE_CONSENT_MANAGER" }],
-    disable: "DISABLE_CONSENT_MANAGER",
-  },
 
   // Cloudflare Turnstile (CAPTCHA); no kill switch today
   TURNSTILE: {

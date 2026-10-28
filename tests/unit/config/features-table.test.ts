@@ -61,7 +61,6 @@ const EXPECTED_FLAGS = [
   "GOOGLE_ANALYTICS_ENABLED",
   "GOOGLE_TAG_MANAGER_ENABLED",
   "C15T_ENABLED",
-  "CONSENT_MANAGER_ENABLED",
   "TURNSTILE_ENABLED",
   "FILE_UPLOAD_ENABLED",
 ];
@@ -222,17 +221,9 @@ describe("buildTimeFeatures snapshots", () => {
     expectOn({ ENABLE_REACT_GRAB: "true", OPENAI_API_KEY: "o" }, [...DEFAULT_ON, "OPENAI_ENABLED"]);
   });
 
-  it("consent manager turns on with c15t or its own flag", () => {
-    expectOn({ NEXT_PUBLIC_C15T_URL: "https://c" }, [
-      ...DEFAULT_ON,
-      "C15T_ENABLED",
-      "CONSENT_MANAGER_ENABLED",
-    ]);
-    expectOn({ ENABLE_CONSENT_MANAGER: "on" }, [...DEFAULT_ON, "CONSENT_MANAGER_ENABLED"]);
-    expectOn({ NEXT_PUBLIC_C15T_URL: "https://c", DISABLE_CONSENT_MANAGER: "true" }, [
-      ...DEFAULT_ON,
-      "C15T_ENABLED",
-    ]);
+  it("c15t consent follows its backend URL and kill switch", () => {
+    expectOn({ NEXT_PUBLIC_C15T_URL: "https://c" }, [...DEFAULT_ON, "C15T_ENABLED"]);
+    expectOn({ NEXT_PUBLIC_C15T_URL: "https://c", DISABLE_C15T: "true" }, DEFAULT_ON);
   });
 
   it("file upload follows either storage provider", () => {

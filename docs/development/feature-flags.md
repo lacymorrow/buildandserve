@@ -191,13 +191,12 @@ If `APP_SECRET` is set, secrets like `PAYLOAD_SECRET` and `BETTER_AUTH_SECRET` a
 
 ### Other
 
-| Flag                      | Enabled when                                  | Disable with                   |
-| ------------------------- | --------------------------------------------- | ------------------------------ |
-| `LIGHT_MODE_ENABLED`      | Always (default on)                           | `DISABLE_LIGHT_MODE=true`      |
-| `DARK_MODE_ENABLED`       | Always (default on)                           | `DISABLE_DARK_MODE=true`       |
-| `C15T_ENABLED`            | `C15T_URL`                                    | `DISABLE_C15T=true`            |
-| `CONSENT_MANAGER_ENABLED` | C15T or `ENABLE_CONSENT_MANAGER=true`         | `DISABLE_CONSENT_MANAGER=true` |
-| `TURNSTILE_ENABLED`       | `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` | —                              |
+| Flag                 | Enabled when                                  | Disable with              |
+| -------------------- | --------------------------------------------- | ------------------------- |
+| `LIGHT_MODE_ENABLED` | Always (default on)                           | `DISABLE_LIGHT_MODE=true` |
+| `DARK_MODE_ENABLED`  | Always (default on)                           | `DISABLE_DARK_MODE=true`  |
+| `C15T_ENABLED`       | `C15T_URL`                                    | `DISABLE_C15T=true`       |
+| `TURNSTILE_ENABLED`  | `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` | —                         |
 
 ## Adding a New Feature Flag
 
