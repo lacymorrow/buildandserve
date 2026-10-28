@@ -1,4 +1,5 @@
 import type { CollectionConfig } from "payload";
+import { adminsOnly } from "../access";
 
 /**
  * Collection to store Vercel deployment details captured after
@@ -15,11 +16,16 @@ export const VercelDeployments: CollectionConfig = {
     group: "Integrations", // Group under an 'Integrations' section in Payload admin UI
   },
   access: {
-    // Define access controls - potentially restrict read/create to admins or specific roles
-    read: () => true, // Example: Allow anyone to read (adjust as needed)
-    create: () => true, // Example: Allow anyone to create (adjust as needed)
-    update: () => false, // Typically, these records shouldn't be updated
-    delete: () => false, // Or deleted
+    /*
+     * Rows land here from `recordVercelDeployment` on the server, which goes
+     * through the Local API and bypasses access control. Nothing needs to
+     * write over HTTP, so nothing may: the old `create: () => true` let any
+     * anonymous caller forge deployment records.
+     */
+    read: adminsOnly,
+    create: adminsOnly,
+    update: () => false,
+    delete: () => false,
   },
   fields: [
     {

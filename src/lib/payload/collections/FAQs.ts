@@ -1,4 +1,5 @@
 import type { CollectionConfig } from "payload";
+import { adminsOnly, anyone } from "../access";
 
 export const FAQs: CollectionConfig = {
   slug: "faqs",
@@ -7,7 +8,11 @@ export const FAQs: CollectionConfig = {
     defaultColumns: ["question", "category"],
   },
   access: {
-    read: () => true,
+    // Public content: the marketing site reads this anonymously.
+    read: anyone,
+    create: adminsOnly,
+    update: adminsOnly,
+    delete: adminsOnly,
   },
   timestamps: true,
   fields: [

@@ -189,14 +189,19 @@ export async function isAdmin({
   // every registered user cleared this gate and reached the whole admin
   // surface, including the GitHub collaborator actions.
   //
-  // Nothing on the Payload side can currently tell an admin from a signup:
-  // `lib/payload/collections/Users.ts` carries no role field and no access
-  // control, so every member of the collection has identical rights. Until
-  // that collection grows a real admin signal, membership proves nothing and
-  // there is nothing here to check. Checks 1-3 cover the real cases, and an
-  // admin who exists only in Payload is better locked out of `(admin)` than
-  // every user let in. Payload's own `/cms` panel is unaffected either way:
-  // it authenticates against Payload, not against this function.
+  // That collection now does carry an admin signal: `role` on
+  // `lib/payload/collections/Users.ts`, writable only by an existing admin
+  // (LAC-5082). So a Payload check is finally expressible without handing the
+  // surface to every signup. It still is not wired up here, deliberately.
+  // `users.role` in this database is the source of truth for `(admin)`, and a
+  // second source that can diverge from it is a way to be wrong twice. If a
+  // Payload check is ever wanted, the only safe shape is `role === "admin"`
+  // on the Payload row, never membership in the collection.
+  //
+  // Checks 1-3 cover the real cases, and an admin who exists only in Payload
+  // is better locked out of `(admin)` than every user let in. Payload's own
+  // `/cms` panel is unaffected either way: it authenticates against Payload,
+  // not against this function.
   return false;
 }
 

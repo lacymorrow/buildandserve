@@ -1,4 +1,5 @@
 import type { CollectionConfig } from "payload";
+import { adminsOnly } from "../access";
 
 export const RBAC: CollectionConfig = {
   slug: "rbac",
@@ -7,7 +8,18 @@ export const RBAC: CollectionConfig = {
     defaultColumns: ["name", "type", "description"],
   },
   access: {
-    read: () => true,
+    /*
+     * Not public, unlike the marketing collections next to it. These rows are
+     * the authorization model itself: role and permission names, and the
+     * resources and actions they cover. Nothing in the app reads this
+     * collection, so no anonymous caller needs it either, and publishing it
+     * only hands an attacker the shape of the permission system. The old
+     * `read: () => true` here was inherited, not deliberate (LAC-5082).
+     */
+    read: adminsOnly,
+    create: adminsOnly,
+    update: adminsOnly,
+    delete: adminsOnly,
   },
   fields: [
     {

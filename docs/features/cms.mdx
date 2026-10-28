@@ -32,6 +32,59 @@ The admin panel provides:
 - User management (Payload-specific users)
 - Live preview for pages
 
+Only a Payload user with `role: "admin"` can open `/cms`. See [Access control](#access-control).
+
+## Access control
+
+Signing up with credentials creates a row in the Payload `users` collection, because that row is where the password hash for credentials sign-in lives. It does not grant any CMS access.
+
+Access is decided by one field: `role` on the Payload user, either `user` or `admin`. Only an existing admin can write it, so an account cannot promote itself. The functions live in `src/lib/payload/access.ts`.
+
+| Surface                                           | Anonymous | Signed-in, `role: "user"` | `role: "admin"` |
+| ------------------------------------------------- | --------- | ------------------------- | --------------- |
+| `/cms` panel                                      | no        | no                        | yes             |
+| Pages, Media, FAQs, Features, Testimonials: read  | yes       | yes                       | yes             |
+| Pages, Media, FAQs, Features, Testimonials: write | no        | no                        | yes             |
+| RBAC: read and write                              | no        | no                        | yes             |
+| Settings global: read                             | yes       | yes                       | yes             |
+| Settings global: write                            | no        | no                        | yes             |
+| Vercel Deployments                                | no        | no                        | read and create |
+| Users: read and update                            | no        | own row only              | all rows        |
+| Users: create, delete, unlock                     | no        | no                        | yes             |
+
+Vercel Deployments is not publicly readable: its rows hold production deploy hook URLs, which are capability tokens. RBAC is not publicly readable either: its rows are the authorization model, so publishing them only describes the permission system to an attacker.
+
+Server-side code reaches Payload through the Local API (`payload.create`, `payload.update` and friends), which defaults to `overrideAccess: true`. Seeding, credentials registration and the Vercel deployment recorder all work unchanged. The table above describes `/cms` and the `/cms-api` REST and GraphQL surfaces, which is where untrusted callers are.
+
+### Adding `role` to an existing database
+
+Payload only pushes schema changes when `NODE_ENV !== "production"`, so a production database needs the column added by hand before the deploy that introduces it. Otherwise every query against `payload.users` fails, which takes down both `/cms` and credentials sign-in.
+
+```sql
+CREATE TYPE payload.enum_users_role AS ENUM ('user', 'admin');
+ALTER TABLE payload.users ADD COLUMN role payload.enum_users_role;
+```
+
+`payload` is the schema name from `siteConfig.payload.dbSchemaName`. This matches what Payload's own dev push creates, so the two will not fight. Existing rows read back as `NULL`, which counts as not an admin, so promote an account afterwards.
+
+This is per database, not per repo. Every deployment with Payload enabled has its own `payload.users` table, so a downstream site that picks this change up through an upstream sync needs the same `ALTER` run against its own production database before that deploy goes out.
+
+### Getting the first admin
+
+On a fresh install, the first account created through Payload's create-first-user screen at `/cms` becomes the admin. Application sign-ups always pass an explicit `role: "user"`, so they never take that slot even when they happen to be first.
+
+On an install that already has Payload users, promote one from a shell with the deployment's `DATABASE_URL`:
+
+```bash
+bun run payload:role you@example.com admin
+```
+
+The same command demotes:
+
+```bash
+bun run payload:role someone@example.com user
+```
+
 ## Collections
 
 ### Pages
@@ -47,11 +100,11 @@ Pages are accessible at `/{slug}`. Preview URL: `/preview/pages/{slug}`.
 
 ### Media
 
-File uploads with `alt` text. Supports S3 and Vercel Blob storage backends (see [Storage](/docs/features/storage)). Public read access by default.
+File uploads with `alt` text. Supports S3 and Vercel Blob storage backends (see [Storage](/docs/features/storage)). Public read access by default; writes need an admin.
 
 ### Users
 
-Payload admin authentication. Separate from the app's NextAuth users, but synced: when a user signs up with credentials, they're created in both systems.
+Payload admin authentication, and the password store for credentials sign-in. Separate from the app's NextAuth users, but synced: when a user signs up with credentials, they're created in both systems. A synced user gets `role: "user"` and no CMS access.
 
 ### FAQs
 
@@ -67,11 +120,11 @@ User testimonials with name, role, company, text, avatar, and verified/featured 
 
 ### RBAC
 
-Role and permission definitions. Stores roles with associated permissions, scoped to resources (team, project, user, api-key, billing, settings) and actions (CRUD + manage).
+Role and permission definitions. Stores roles with associated permissions, scoped to resources (team, project, user, api-key, billing, settings) and actions (CRUD + manage). Admin-only for both read and write: nothing in the app reads this collection through the REST surface, and its rows describe the authorization model itself.
 
 ### Vercel Deployments
 
-Read-only tracking of deployments initiated via the dashboard. Stores team/project/deployment IDs and URLs.
+Admin-only tracking of deployments initiated via the dashboard. Stores team/project/deployment IDs and URLs, including the production deploy hook URL. Rows are written server-side and can never be updated or deleted.
 
 ### Settings (Global)
 
@@ -103,6 +156,8 @@ Media uploads can use:
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------- |
 | `src/payload.config.ts`                    | Main Payload configuration                                                                          |
 | `src/lib/payload/collections/`             | Collection definitions (Pages, Media, Users, FAQs, Features, Testimonials, RBAC, VercelDeployments) |
+| `src/lib/payload/access.ts`                | Shared access control for every collection and the Settings global                                  |
+| `scripts/payload-set-role.ts`              | `bun run payload:role <email> <admin\|user>`                                                        |
 | `src/lib/payload/blocks/`                  | Page block definitions (hero, content, features, testimonials)                                      |
 | `src/lib/payload/seed/`                    | Seed data                                                                                           |
 | `src/app/(app)/(admin)/admin/cms/page.tsx` | Admin CMS status page                                                                               |

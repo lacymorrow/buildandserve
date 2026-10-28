@@ -178,6 +178,9 @@ export const AuthService = {
               // Generate a random password that won't be used
               // User will need to use "forgot password" to set a real password
               password: crypto.randomBytes(16).toString("hex"),
+              // Never an admin. The Payload row is a password store for
+              // credentials sign-in; CMS access is granted separately.
+              role: "user",
             },
           })) as unknown as PayloadUser;
           logger.info(`Created user ${id} in Payload CMS`);
@@ -505,6 +508,9 @@ export const AuthService = {
           id: userId as any, // Use type assertion to bypass type checking
           email,
           password,
+          // Never an admin. The Payload row is a password store for
+          // credentials sign-in; CMS access is granted separately.
+          role: "user",
         },
       });
 
@@ -1070,6 +1076,9 @@ export const AuthService = {
           id: userId as any,
           email: userData.email,
           password: userData.password,
+          // Never an admin. The Payload row is a password store for
+          // credentials sign-in; CMS access is granted separately.
+          role: "user",
         },
       });
 

@@ -90,7 +90,8 @@
     "docs:holocron:dev": "npm --prefix docs-site run dev",
     "docs:holocron:build": "npm --prefix docs-site run build",
     "docs:holocron:start": "npm --prefix docs-site run start",
-    "audit:triage": "bun audit --json > /tmp/shipkit-audit.json 2>/dev/null; node scripts/supply-chain/triage.mjs /tmp/shipkit-audit.json ."
+    "audit:triage": "bun audit --json > /tmp/shipkit-audit.json 2>/dev/null; node scripts/supply-chain/triage.mjs /tmp/shipkit-audit.json .",
+    "payload:role": "cross-env PAYLOAD_CONFIG_PATH=src/payload.config.ts payload run scripts/payload-set-role.ts"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "1.11.3",

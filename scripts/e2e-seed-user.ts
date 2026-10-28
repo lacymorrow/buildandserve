@@ -45,7 +45,10 @@ async function main() {
   } else {
     await payload.create({
       collection: "users",
-      data: { email, password },
+      // Name the role: this runs against a clean database, so leaving it out
+      // would hit the `role` defaultValue's empty-collection branch and make
+      // the credentials-auth fixture a CMS admin. It only needs to sign in.
+      data: { email, password, role: "user" },
     });
     console.log(`[e2e-seed] Created test user ${email}`);
   }

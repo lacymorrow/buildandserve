@@ -114,6 +114,8 @@ describe("AuthService", () => {
       expect(arg.data.email).toBe("a@example.com");
       // throwaway random password, 16 bytes hex
       expect(arg.data.password).toMatch(/^[0-9a-f]{32}$/);
+      // LAC-5082: a synced user is never a CMS admin
+      expect(arg.data.role).toBe("user");
       // name falls back to email when null
       expect(mocks.ensureUserExists).toHaveBeenCalledWith({
         id: "u1",
@@ -426,6 +428,8 @@ describe("AuthService", () => {
 
       const createdId = mocks.payload.create.mock.calls[0]?.[0].data.id;
       expect(createdId).toMatch(UUID_V4);
+      // LAC-5082: registration must not hand out a /cms login
+      expect(mocks.payload.create.mock.calls[0]?.[0].data.role).toBe("user");
       expect(mocks.ensureUserExists).toHaveBeenCalledWith(
         expect.objectContaining({ id: createdId })
       );
@@ -734,6 +738,8 @@ describe("AuthService", () => {
 
       const id = mocks.payload.create.mock.calls[0]?.[0].data.id;
       expect(id).toMatch(UUID_V4);
+      // LAC-5082: registration must not hand out a /cms login
+      expect(mocks.payload.create.mock.calls[0]?.[0].data.role).toBe("user");
       expect(result.user).toEqual({ id, email: input.email });
       expect(mocks.ensureUserExists).toHaveBeenCalledWith({
         id,
