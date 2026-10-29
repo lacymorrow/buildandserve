@@ -22,7 +22,9 @@ while [ $# -gt 0 ]; do
     --no-smoke) DO_SMOKE=0 ;;
     --port) PORT="$2"; shift ;;
     --routes) ROUTES="$2"; shift ;;
-    -h|--help) sed -n 2,13p "$0"; exit 0 ;;
+    # Print the header block, not a hardcoded line count: `sed -n 2,13p` drifted
+    # one line past the comments and printed `set -u` as documentation (LAC-4956).
+    -h|--help) awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' "$0"; exit 0 ;;
   esac
   shift
 done
