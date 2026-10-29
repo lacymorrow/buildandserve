@@ -189,6 +189,17 @@ jobs:
       # This job builds too (see the build step below), so it needs the same
       # production-mode secret the build job does.
       APP_SECRET: ci-only-secret-do-not-use-in-prod
+      # Pin a dedicated Better Auth secret so the Better Auth smoke suite
+      # (tests/e2e/better-auth-smoke.spec.ts, LAC-4209) exercises its own
+      # handler even if APP_SECRET derivation is reworked.
+      BETTER_AUTH_SECRET: ci-only-better-auth-secret-do-not-use-in-prod
+      # Mock GitHub OAuth client. The Better Auth OAuth init smoke only needs
+      # the social sign-in endpoint to hand back a GitHub authorize URL with
+      # these credentials embedded; no real callback round-trip happens in
+      # CI. A full round-trip against a mock OIDC provider is tracked
+      # separately.
+      AUTH_GITHUB_ID: ci-mock-github-client-id
+      AUTH_GITHUB_SECRET: ci-mock-github-client-secret
       SKIP_ENV_VALIDATION: "1"
       CI: "true"
     steps:
