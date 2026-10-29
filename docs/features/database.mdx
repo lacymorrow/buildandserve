@@ -96,6 +96,21 @@ marked verified without anyone having proved ownership, and clearing them is a j
 SELECT id, email, email_verified FROM "your_prefix_user" WHERE email_verified IS NOT NULL;
 ```
 
+### Upgrading an existing database: `temporary_link.used_at`
+
+Temporary links are single-use. The first successful read stamps `used_at`, and every read after
+that returns nothing, so a link that is polled no longer renews itself. That needs one nullable
+column:
+
+```sql
+ALTER TABLE "your_prefix_temporary_link" ADD COLUMN "used_at" timestamp with time zone;
+```
+
+`bun run db:push` emits it for you. Run it **before** deploying the code: the service reads and
+writes `used_at` on every link read, so the new build errors against a database that lacks the
+column. The column is nullable with no default, so links created before the upgrade are treated as
+unused and work once more.
+
 ## Usage
 
 ```typescript

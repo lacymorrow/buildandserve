@@ -25,7 +25,7 @@ fixes can land with confidence.
 | 002 | LemonSqueezy webhook — reject untrusted `custom_data.user_id`                | P1       | S      | security (IDOR / payment) | [#223](https://github.com/lacymorrow/shipkit/issues/223) | ✅ done    |
 | 003 | Resolve dangling RBAC role check in `auth.ts`                                | P1       | M      | security                  | [#224](https://github.com/lacymorrow/shipkit/issues/224) | ✅ done    |
 | 004 | Payment-webhook idempotency — unique constraint + tx                         | P1       | M      | correctness (money)       | [#225](https://github.com/lacymorrow/shipkit/issues/225) | ⬜ todo    |
-| 005 | Temporary links — one-time use, stop extending expiry on read                | P1       | S      | security (replay)         | [#226](https://github.com/lacymorrow/shipkit/issues/226) | ⬜ todo    |
+| 005 | Temporary links — one-time use, stop extending expiry on read                | P1       | S      | security (replay)         | [#226](https://github.com/lacymorrow/shipkit/issues/226) | ✅ done    |
 | 006 | Add DB indexes on hot foreign-key columns                                    | P2       | S      | performance               | [#227](https://github.com/lacymorrow/shipkit/issues/227) | ⬜ todo    |
 | 007 | Payment service — fix N+1 in `getUsersWithPayments` / `getPaymentsWithUsers` | P2       | M      | performance               | [#228](https://github.com/lacymorrow/shipkit/issues/228) | ✅ done    |
 | 010 | Remove `typescript.ignoreBuildErrors: true` from `next.config.ts`            | P2       | M      | dx / correctness          | [#231](https://github.com/lacymorrow/shipkit/issues/231) | ✅ done    |
@@ -55,6 +55,20 @@ Notes on the rows above, where what shipped differs from what the plan said:
   predates both `bun run upstream:pull` and `create-shipkit-app sync`. That
   is a fork-onboarding decision rather than root cleanup, so it was left
   alone and filed separately.
+- **005** claims the link in a single `UPDATE ... RETURNING` instead of the
+  plan's read-then-claim pair. Same atomicity (the WHERE still re-checks
+  `used_at IS NULL`), one round trip, and no window where a row is read but
+  not yet claimed. No drizzle migration shipped: this repo has no migration
+  history, so `db:generate` emits a full baseline snapshot rather than an
+  incremental. The column ships as `db:push` plus a documented
+  `ALTER TABLE` in `docs/features/database.mdx`. Tests went into the existing
+  `tests/integration/server/services/temporary-links.test.ts` (its `.fails`
+  specs came off) rather than a new unit file, because a claim that depends on
+  Postgres row locking is worth asserting against Postgres. The owner's
+  test-first ordering note below is satisfied for this surface: the
+  characterization tests for temporary links are that same file.
+  `generateTemporaryLink` was fixed in the same PR; it took the link owner's
+  `userId` as an argument from the client.
 - **013** took Option B for `postinstall` (`bunx`, not `npx`). The plan picked
   Option A to keep `npm install` working for forks, but that chain already
   starts with `bun run generate`, so an npm-only install fails at the first

@@ -15,6 +15,7 @@
 - **Depends on**: none.
 - **Category**: security (token lifetime / replay)
 - **Planned at**: commit `6358b2b2`, 2026-06-11
+- **Shipped**: 2026-10-26 (LAC-2363). See the 005 note in `plans/README.md` for where the implementation departs from the steps below.
 - **Issue**: https://github.com/lacymorrow/shipkit/issues/226
 
 ## Why this matters

@@ -572,6 +572,8 @@ export const temporaryLinks = createTable(
       .default(sql`CURRENT_TIMESTAMP`)
       .notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    // Set by the first successful read. A non-null value means the link is spent.
+    usedAt: timestamp("used_at", { withTimezone: true }),
     type: varchar("type", { length: 50 }).notNull(), // e.g., 'download', 'invite', etc.
     metadata: text("metadata"), // Optional JSON string for additional data
   },
