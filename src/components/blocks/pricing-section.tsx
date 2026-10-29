@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Sparkles } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { Link } from "@/components/primitives/link";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -8,17 +8,12 @@ import { cn } from "@/lib/utils";
 
 export function PricingSectionSingle() {
   return (
-    <div className="relative min-h-[500px] w-full text-white">
-      {/* Background gradient effect */}
+    <div className="relative min-h-[500px] w-full">
       <div className="container mx-auto px-4 py-24">
-        <Card className="relative mx-auto max-w-3xl gap-0 overflow-hidden border-purple-500/50 py-0 backdrop-blur-xs">
-          <div className="absolute inset-0 bg-linear-to-br from-purple-500/10 via-transparent to-transparent" />
-          <div className="absolute -top-32 -right-32 h-64 w-64 rounded-full bg-purple-500/10 blur-[100px]" />
-
+        <Card className="relative mx-auto max-w-3xl gap-0 overflow-hidden py-0">
           <CardHeader className="relative gap-y-4 p-8 text-center sm:p-12">
             <div className="flex items-center justify-center gap-2">
               <h2 className="text-3xl font-bold sm:text-4xl">{siteConfig.title}</h2>
-              <Sparkles className="h-6 w-6 text-purple-400" />
             </div>
 
             <div className="space-y-2">
@@ -28,7 +23,7 @@ export function PricingSectionSingle() {
                 </span>
                 <span className="text-4xl font-bold sm:text-5xl">$99</span>
               </div>
-              <div className="inline-block rounded-full bg-purple-500/10 px-4 py-1 text-purple-400">
+              <div className="inline-block rounded-full bg-primary/10 px-4 py-1 text-primary">
                 Limited Time Offer - 60% OFF
               </div>
             </div>
@@ -47,7 +42,7 @@ export function PricingSectionSingle() {
                 "Custom Workflows",
               ].map((feature) => (
                 <div key={feature} className="flex items-center gap-2">
-                  <Check className="h-5 w-5 shrink-0 text-purple-400" />
+                  <Check className="h-5 w-5 shrink-0 text-primary" />
                   <span className="text-base">{feature}</span>
                 </div>
               ))}
@@ -56,21 +51,18 @@ export function PricingSectionSingle() {
             <div className="pt-4">
               <Link
                 href={routes.external.buy}
-                className={cn(
-                  buttonVariants({ variant: "default" }),
-                  "w-full bg-purple-500 text-lg text-white hover:bg-purple-600"
-                )}
+                className={cn(buttonVariants({ variant: "default" }), "w-full text-lg")}
               >
                 Get Shipkit Now
               </Link>
             </div>
 
-            <div className="mt-8 border-t border-gray-800 pt-8 text-center text-sm text-gray-400">
+            <div className="mt-8 border-t pt-8 text-center text-sm text-muted-foreground">
               <p>
                 Want to see what Shipkit can do?{" "}
                 <a
                   href={routes.external.bones}
-                  className="inline-flex items-center gap-1 text-purple-400 hover:text-purple-300"
+                  className="inline-flex items-center gap-1 text-primary hover:underline"
                 >
                   Start with Shipkit Bones
                   <ArrowRight className="h-3 w-3" />

@@ -151,10 +151,7 @@ export function ${prompt
                       <BuyButton />
                       <p className="text-xs text-white/70">
                         See more at{" "}
-                        <Link
-                          href={"https://v0.dev"}
-                          className="text-purple-400 hover:text-purple-300"
-                        >
+                        <Link href={"https://v0.dev"} className="text-primary hover:underline">
                           v0.dev
                         </Link>
                       </p>
