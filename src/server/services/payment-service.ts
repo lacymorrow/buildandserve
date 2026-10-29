@@ -703,20 +703,11 @@ const PaymentService = {
   }): Promise<Payment | null> {
     try {
       return await safeDbExecute(async (db) => {
-        // Check if the payment already exists
-        const existingPayment = await db
-          .select()
-          .from(payments)
-          .where(eq(payments.orderId, data.orderId))
-          .limit(1)
-          .then((rows: any[]) => rows[0] ?? null);
-
-        if (existingPayment) {
-          logger.debug("Payment already exists", { orderId: data.orderId });
-          return existingPayment;
-        }
-
-        // Create new payment
+        // Single atomic insert. The unique index on payment.order_id is the
+        // arbiter, so two concurrent webhook deliveries for the same order
+        // cannot both land -- the loser inserts nothing. The old
+        // check-then-insert left a race window wide enough for a provider
+        // retry to double-credit a customer.
         const newPayment = await db
           .insert(payments)
           .values({
@@ -731,8 +722,47 @@ const PaymentService = {
             createdAt: new Date(),
             updatedAt: new Date(),
           })
+          .onConflictDoNothing({ target: payments.orderId })
           .returning()
           .then((rows: any[]) => rows[0] ?? null);
+
+        if (!newPayment) {
+          // Lost the race, or this order was already recorded. Read back the
+          // row that won so callers still get a payment -- several of them
+          // treat a null return as a hard failure and throw.
+          const existingPayment = await db
+            .select()
+            .from(payments)
+            .where(eq(payments.orderId, data.orderId))
+            .limit(1)
+            .then((rows: any[]) => rows[0] ?? null);
+
+          // Check who owns the row that won. Same user is the redelivery
+          // this guard exists to swallow, including the known dual write
+          // where the webhook and the checkout success page both record one
+          // sale under different processor strings. A different user means
+          // this caller's payment was never recorded and the row we are
+          // about to hand back is somebody else's, which is worth an error
+          // rather than a debug line about a payment that already exists.
+          if (existingPayment?.userId === data.userId) {
+            logger.debug("Payment already exists", {
+              orderId: data.orderId,
+              paymentId: existingPayment.id,
+              existingProcessor: existingPayment.processor,
+            });
+          } else {
+            logger.error("Payment NOT recorded: order id already held by another user's payment", {
+              orderId: data.orderId,
+              intendedUserId: data.userId,
+              intendedProcessor: data.processor ?? "unknown",
+              existingPaymentId: existingPayment?.id ?? null,
+              existingUserId: existingPayment?.userId ?? null,
+              existingProcessor: existingPayment?.processor ?? null,
+            });
+          }
+
+          return existingPayment;
+        }
 
         logger.info("Payment created", {
           paymentId: newPayment?.id,

@@ -110,6 +110,21 @@ export const payments = createTable(
     // hasUserActiveSubscription, the Stripe and Polar lookups, and the admin
     // user route all filter on it.
     userIdIdx: index("payment_user_id_idx").on(payment.userId),
+    // One payment row per order. Every read path in the codebase already
+    // assumes this (getPaymentByOrderId, updatePaymentStatus, the refund
+    // handler) -- this makes the database enforce it, which is what stops a
+    // provider redelivering a webhook from crediting the same order twice.
+    //
+    // Keyed on order_id alone, not (processor, order_id): the two write paths
+    // disagree on the processor string for the same sale ("lemonsqueezy" in
+    // the webhook, "lemon-squeezy" on the checkout success page, "unknown"
+    // as a fallback), so a composite key would let duplicates straight
+    // through. Order IDs do not collide across processors -- Stripe prefixes
+    // them (cs_/pi_/sub_), Lemon Squeezy uses integers, Polar uses UUIDs.
+    //
+    // Postgres treats NULLs as distinct, so legacy rows with no order_id are
+    // left alone without needing a partial index predicate.
+    orderIdUnique: uniqueIndex("payment_order_id_unique_idx").on(payment.orderId),
   })
 );
 export type Payment = typeof payments.$inferSelect;

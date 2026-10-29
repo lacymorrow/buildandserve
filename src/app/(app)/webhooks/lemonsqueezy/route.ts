@@ -135,9 +135,6 @@ function verifyWebhookSignature(rawBody: string, signature: string): boolean {
 }
 
 /**
- * Check if event has already been processed (idempotency)
- */
-/**
  * Whether this event describes a test-mode order, as one normalised boolean.
  *
  * LemonSqueezy stamps `test_mode` on both the event envelope and the order or
@@ -209,29 +206,6 @@ function logTestModeEvent(eventName: string, orderId: string, userId: string): v
   });
 }
 
-async function isEventProcessed(eventId: string, eventName: string): Promise<boolean> {
-  try {
-    // Check if we've already processed this exact event
-    const existingPayment = await db?.query.payments.findFirst({
-      where: eq(payments.orderId, eventId),
-    });
-
-    // For subscription events, also check by subscription ID in metadata
-    if (!existingPayment && eventName.startsWith("subscription_")) {
-      const existingSubscriptionPayment = await db?.query.payments.findFirst({
-        where: (payments, { and, like }) =>
-          like(payments.metadata, `%"subscription_id":"${eventId}"%`),
-      });
-      return !!existingSubscriptionPayment;
-    }
-
-    return !!existingPayment;
-  } catch (error) {
-    logger.error("Error checking if event is processed", { eventId, eventName, error });
-    return false;
-  }
-}
-
 /**
  * Find or create user from webhook data using consistent userService method
  */
@@ -286,6 +260,64 @@ export async function findOrCreateUser(
 }
 
 /**
+ * The processor string this route writes.
+ */
+const LEMONSQUEEZY_PROCESSOR = "lemonsqueezy";
+
+/**
+ * Resolve an ON CONFLICT DO NOTHING collision on payment.order_id.
+ *
+ * An ON CONFLICT that inserts nothing used to be logged as a duplicate
+ * delivery without anyone looking at the row that won. The index is unique
+ * over one column across every processor, and order ids share that column with
+ * subscription ids, so a collision is not always this order arriving twice. If
+ * the winning row belongs to someone else, the buyer in front of us was never
+ * credited and nobody finds out: Lemon Squeezy reads our 200 as a successful
+ * delivery and stops retrying, and the only trace was an info line.
+ *
+ * So read the row back and check the owner. Same user is the redelivery we
+ * mean to swallow. A different user, or no row at all, is reported at error
+ * with both user ids and the existing payment id.
+ *
+ * Owner, not processor: the webhook writes "lemonsqueezy" and the checkout
+ * success page writes "lemon-squeezy" for the same sale, which is exactly the
+ * duplicate this index exists to collapse. Treating that as a collision would
+ * fire on ordinary traffic. The processor strings are logged either way so a
+ * dual write stays visible.
+ */
+async function resolveInsertConflict(
+  orderId: string,
+  intendedUserId: string,
+  context: Record<string, unknown>
+): Promise<void> {
+  const existing = await db?.query.payments.findFirst({
+    where: eq(payments.orderId, orderId),
+    columns: { id: true, userId: true, processor: true },
+  });
+
+  if (existing?.userId === intendedUserId) {
+    logger.info("Already recorded, skipping duplicate delivery", {
+      orderId,
+      userId: intendedUserId,
+      paymentId: existing.id,
+      existingProcessor: existing.processor,
+      processor: LEMONSQUEEZY_PROCESSOR,
+      ...context,
+    });
+    return;
+  }
+
+  logger.error("Payment NOT recorded: order id already held by another user's payment", {
+    orderId,
+    intendedUserId,
+    existingPaymentId: existing?.id ?? null,
+    existingUserId: existing?.userId ?? null,
+    existingProcessor: existing?.processor ?? null,
+    ...context,
+  });
+}
+
+/**
  * Handle order_created webhook event
  */
 async function handleOrderCreated(payload: WebhookPayload): Promise<void> {
@@ -327,14 +359,16 @@ async function handleOrderCreated(payload: WebhookPayload): Promise<void> {
     logTestModeEvent("order_created", data.id, userId);
   }
 
-  // Create payment record using transaction
-  await db?.transaction(async (tx) => {
-    await tx.insert(payments).values({
+  // ON CONFLICT DO NOTHING is the idempotency guard: a redelivery of this
+  // same order loses the race at the database and inserts nothing.
+  const inserted = await db
+    ?.insert(payments)
+    .values({
       userId,
       orderId: data.id,
       amount: attributes.total_usd || attributes.total,
       status: "completed",
-      processor: "lemonsqueezy",
+      processor: LEMONSQUEEZY_PROCESSOR,
       metadata: JSON.stringify({
         // Store product information at top level for easy access
         productName: attributes.first_order_item?.product_name || "Unknown Product",
@@ -355,8 +389,14 @@ async function handleOrderCreated(payload: WebhookPayload): Promise<void> {
         custom_data: meta.custom_data,
         webhook_event: "order_created",
       }),
-    });
-  });
+    })
+    .onConflictDoNothing({ target: payments.orderId })
+    .returning({ id: payments.id });
+
+  if (inserted?.length === 0) {
+    await resolveInsertConflict(data.id, userId, { webhookEvent: "order_created" });
+    return;
+  }
 
   await recordCustomer({
     customerId: attributes.customer_id,
@@ -443,14 +483,14 @@ async function handleSubscriptionCreated(payload: WebhookPayload): Promise<void>
     logTestModeEvent("subscription_created", data.id, userId);
   }
 
-  // Create subscription record using transaction
-  await db?.transaction(async (tx) => {
-    await tx.insert(payments).values({
+  const inserted = await db
+    ?.insert(payments)
+    .values({
       userId,
       orderId: data.id, // Use subscription ID as order ID for subscriptions
       amount: 0, // Subscriptions don't have an upfront amount
       status: attributes.status === "active" ? "completed" : "pending",
-      processor: "lemonsqueezy",
+      processor: LEMONSQUEEZY_PROCESSOR,
       metadata: JSON.stringify({
         subscription_id: data.id,
         customer_id: attributes.customer_id,
@@ -470,8 +510,17 @@ async function handleSubscriptionCreated(payload: WebhookPayload): Promise<void>
         webhook_event: "subscription_created",
         urls: attributes.urls,
       }),
+    })
+    .onConflictDoNothing({ target: payments.orderId })
+    .returning({ id: payments.id });
+
+  if (inserted?.length === 0) {
+    await resolveInsertConflict(data.id, userId, {
+      webhookEvent: "subscription_created",
+      subscriptionId: data.id,
     });
-  });
+    return;
+  }
 
   await recordCustomer({
     customerId: attributes.customer_id,
@@ -517,8 +566,16 @@ async function handleSubscriptionStatusChange(
 
   // Update subscription status using transaction
   await db?.transaction(async (tx) => {
+    // Key on order_id, the canonical column. handleSubscriptionCreated writes
+    // orderId: data.id for subscriptions, the unique index guarantees that row
+    // is the only one, and the lookup is indexed instead of a sequential scan.
+    //
+    // Never match on the metadata blob: it embeds custom_data, which comes
+    // straight from the checkout query string, so a buyer can plant
+    // "subscription_id":"<someone else's id>" on a cheap order and capture
+    // another user's cancellation and expiry writes.
     const existingPayment = await tx.query.payments.findFirst({
-      where: (payments, { like }) => like(payments.metadata, `%"subscription_id":"${data.id}"%`),
+      where: eq(payments.orderId, data.id),
     });
 
     if (!existingPayment) {
@@ -612,13 +669,14 @@ async function handleSubscriptionPayment(
     logTestModeEvent(eventName, String(attributes.subscription_id ?? data.id), userId);
   }
 
-  await db?.transaction(async (tx) => {
-    await tx.insert(payments).values({
+  const inserted = await db
+    ?.insert(payments)
+    .values({
       userId,
       orderId: `${attributes.subscription_id}-${data.id}`, // Combine subscription and invoice ID
       amount: attributes.total ?? 0,
       status: eventName === "subscription_payment_success" ? "completed" : "failed",
-      processor: "lemonsqueezy",
+      processor: LEMONSQUEEZY_PROCESSOR,
       metadata: JSON.stringify({
         // For subscriptions, we might not have product names directly
         // Use subscription info or fallback to generic names
@@ -637,8 +695,18 @@ async function handleSubscriptionPayment(
         webhook_event: eventName,
         created_at: attributes.created_at,
       }),
+    })
+    .onConflictDoNothing({ target: payments.orderId })
+    .returning({ id: payments.id });
+
+  if (inserted?.length === 0) {
+    await resolveInsertConflict(`${attributes.subscription_id}-${data.id}`, userId, {
+      webhookEvent: eventName,
+      subscriptionId: attributes.subscription_id,
+      invoiceId: data.id,
     });
-  });
+    return;
+  }
 
   await recordCustomer({
     customerId: attributes.customer_id,
@@ -709,15 +777,11 @@ export async function POST(request: Request) {
       testMode: meta.test_mode,
     });
 
-    // Check for idempotency - prevent duplicate processing
-    if (await isEventProcessed(data.id, eventName)) {
-      logger.info("Event already processed", {
-        requestId,
-        eventName,
-        dataId: data.id,
-      });
-      return new NextResponse("Event already processed", { status: 200 });
-    }
+    // Idempotency is enforced by the unique index on payment.order_id: the
+    // insert handlers below use ON CONFLICT DO NOTHING, so a redelivered
+    // event is a no-op instead of a second credit. The update handlers
+    // (refund, subscription status) are naturally idempotent -- replaying
+    // them writes the same end state.
 
     // Route to appropriate handler based on event type
     switch (eventName) {
