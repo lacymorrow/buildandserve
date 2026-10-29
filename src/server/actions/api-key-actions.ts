@@ -69,21 +69,6 @@ export async function createApiKey(data: z.infer<typeof schemas.createApiKey>) {
 }
 
 /**
- * Creates a test API key for a user
- */
-export async function createTestApiKey() {
-  const session = await auth();
-
-  const apiKey = await apiKeyService.createApiKey({
-    userId: session?.user?.id ?? "",
-    name: "API Key",
-    description: "Generated for testing purposes",
-  });
-
-  return { key: apiKey?.key };
-}
-
-/**
  * Deletes an API key
  */
 export async function deleteApiKey(apiKeyId: string) {

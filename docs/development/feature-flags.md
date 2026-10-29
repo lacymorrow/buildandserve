@@ -68,6 +68,10 @@ export const submitContactForm = withFeature(
 );
 ```
 
+The flag answers whether the action exists for this install, not who may call
+it. For the caller's identity and whether they own the resource they named, see
+[Who Is Calling a Server Action](/docs/guides/server-action-auth).
+
 Three things to know about it:
 
 - The guard evaluates the feature table against the **live** `process.env`, not the

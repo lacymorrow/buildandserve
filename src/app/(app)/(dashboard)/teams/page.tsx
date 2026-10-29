@@ -1,7 +1,6 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { useSession } from "@/lib/auth/use-session";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -19,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/data-table/data-table";
 import { DataTableDialog } from "@/components/ui/data-table/data-table-dialog";
 import { routes } from "@/config/routes";
+import { useSession } from "@/lib/auth/use-session";
 import { createTeam, deleteTeam, updateTeam } from "@/server/actions/teams";
 import type { Team } from "@/types/team";
 
@@ -110,7 +110,7 @@ export default function TeamsPage() {
         });
       } else {
         // Create new team
-        await createTeam(session.user.id, newTeamName);
+        await createTeam(newTeamName);
 
         toast.success("Success", {
           description: "Team created successfully",

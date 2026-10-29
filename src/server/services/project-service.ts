@@ -1,10 +1,19 @@
 import { and, eq } from "drizzle-orm";
 import { LocalProjectStorage } from "@/lib/local-storage/project-storage";
+import { logger } from "@/lib/logger";
 import { db } from "@/server/db";
 import { PUBLIC_USER_COLUMNS } from "@/server/db/public-user-columns";
 import { projectMembers, projects, teamMembers, teams } from "@/server/db/schema";
+import { assertMayChangeMember, memberRoleRank } from "@/server/member-role-guard";
 import { BaseService } from "./base-service";
-import { teamService } from "./team-service";
+import { ErrorService } from "./error-service";
+import { TEAM_MANAGE_ROLES, teamService } from "./team-service";
+
+/**
+ * Project roles that may rename or delete a project and manage its membership.
+ * `createProject` seats the creator as `owner`.
+ */
+export const PROJECT_MANAGE_ROLES = ["owner", "admin"] as const;
 
 export class ProjectService extends BaseService<typeof projects> {
   constructor() {
@@ -168,6 +177,105 @@ export class ProjectService extends BaseService<typeof projects> {
 
     // Double negation handles undefined safely (!!undefined === false)
     return !!projectMember;
+  }
+
+  /**
+   * The caller's role on a project, and where it came from.
+   *
+   * Two sources can grant a role: a project member row, and owning or
+   * administering the project's team. `createProject` only seats the creator,
+   * so without the team source a team owner would be locked out of a project
+   * someone else in their team created.
+   *
+   * The higher of the two wins, which is not the same as the project row
+   * winning. Resolving the project row first made a team owner who also held a
+   * plain project `member` row manage less than a team owner with no row at
+   * all, so a project admin could lock the team owner out of a project by
+   * adding them to it (LAC-5489). A tie resolves to `via: "project"`, since
+   * that is the more specific grant.
+   */
+  async getProjectRole(
+    projectId: string,
+    userId: string
+  ): Promise<{ role: string; via: "project" | "team" } | null> {
+    if (!db) {
+      return null;
+    }
+
+    const membership = await db.query.projectMembers.findFirst({
+      where: and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)),
+    });
+
+    const project = await db.query.projects.findFirst({
+      where: eq(projects.id, projectId),
+    });
+
+    const teamRole = project?.teamId ? await teamService.getTeamRole(project.teamId, userId) : null;
+    // A plain team member inherits nothing: the team grants a project role only
+    // at the roles that manage the team.
+    const inherited =
+      teamRole && (TEAM_MANAGE_ROLES as readonly string[]).includes(teamRole) ? teamRole : null;
+
+    if (membership && memberRoleRank(membership.role) >= memberRoleRank(inherited)) {
+      return { role: membership.role, via: "project" };
+    }
+
+    return inherited ? { role: inherited, via: "team" } : null;
+  }
+
+  /**
+   * Asserts that a caller already holding `callerRole` on `projectId` may set
+   * `targetUserId`'s role to `nextRole`, or remove them when `nextRole` is
+   * null. Throws a `FORBIDDEN` AppError otherwise.
+   *
+   * Call this after `requireProjectRole`, never instead of it. The target's
+   * role is resolved the same way the caller's is, so a team owner holding a
+   * plain project row is still protected as an owner.
+   */
+  async requireMemberChangeAllowed(
+    projectId: string,
+    callerRole: string,
+    targetUserId: string,
+    nextRole: string | null = null
+  ): Promise<void> {
+    const resolved = await this.getProjectRole(projectId, targetUserId);
+
+    assertMayChangeMember({
+      callerRole,
+      targetRole: resolved?.role ?? null,
+      nextRole,
+      resource: "project",
+    });
+  }
+
+  /**
+   * Asserts that `userId` may act on `projectId` at one of `allowedRoles`, and
+   * returns the role. Throws a `FORBIDDEN` AppError otherwise.
+   *
+   * Fails closed with no database, for the same reason `requireTeamRole` does:
+   * the local-storage fallbacks in this file are per-request and cannot answer
+   * an authorization question about a real caller (LAC-5238).
+   */
+  async requireProjectRole(
+    projectId: string,
+    userId: string,
+    allowedRoles: readonly string[] = PROJECT_MANAGE_ROLES
+  ): Promise<string> {
+    const resolved = await this.getProjectRole(projectId, userId);
+
+    if (!resolved || !allowedRoles.includes(resolved.role)) {
+      logger.warn("Refused a project mutation for a caller without the role", {
+        projectId,
+        userId,
+        role: resolved?.role ?? null,
+        allowedRoles,
+      });
+      // One refusal for missing project, non-member and under-privileged
+      // member alike, so the message is not a membership oracle.
+      throw ErrorService.createError("FORBIDDEN", "You do not have access to that project");
+    }
+
+    return resolved.role;
   }
 
   /**

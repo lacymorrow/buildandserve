@@ -279,6 +279,19 @@
       ]
     },
     {
+      "name": "auth-guard",
+      "type": "registry:lib",
+      "title": "Auth Guard",
+      "description": "Wraps a server action so it only runs with an actor the session proved, never one sent as an argument.",
+      "registryDependencies": ["@shipkit/auth"],
+      "files": [
+        {
+          "path": "src/server/auth-guard.ts",
+          "type": "registry:lib"
+        }
+      ]
+    },
+    {
       "name": "faq",
       "type": "registry:block",
       "title": "FAQ",
@@ -2897,6 +2910,7 @@
         "@shipkit/vercel-connect",
         "@shipkit/github-connect",
         "@shipkit/better-auth",
+        "@shipkit/auth-guard",
         "@shipkit/feature-guard"
       ],
       "files": [
@@ -3259,6 +3273,11 @@
           "path": "src/server/services/validation-service.ts",
           "type": "registry:lib",
           "target": "~/src/server/services/validation-service.ts"
+        },
+        {
+          "path": "src/server/member-role-guard.ts",
+          "type": "registry:lib",
+          "target": "~/src/server/member-role-guard.ts"
         },
         {
           "path": "src/server/actions/schemas.ts",

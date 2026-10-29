@@ -1,121 +1,111 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const ROUTE = "@/app/(app)/api/projects/route";
+/**
+ * LAC-5489 finding 3. `GET /api/projects?teamId=<any>` checked the session and
+ * then handed the caller's own `teamId` straight to
+ * `projectService.getTeamProjects`, which filters on `projects.teamId` and
+ * nothing else. Any signed-in caller, guest sessions included, could list every
+ * project in any team, and the query selects each member's whole `user` row.
+ *
+ * The check that closes it is one call, so the test that keeps it closed asks
+ * for the thing that matters: with no membership, the route refuses and
+ * `getTeamProjects` is never reached.
+ *
+ * `next/server` is aliased to `tests/shims/next-server.ts` in `vitest.config.ts`,
+ * so there is no real `Response` here: `NextResponse.json(body, init)` returns
+ * `{ body, init }`, and a `NextRequest` is an empty class. Hence the two
+ * readers below and a hand-built request, rather than a `Request` and
+ * `response.status`.
+ */
 
-vi.mock("next/server", () => ({
-  NextResponse: {
-    json: (body: unknown, init?: { status?: number }) => ({
-      body,
-      status: init?.status ?? 200,
-    }),
-  },
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  requireTeamMembership: vi.fn(),
+  getTeamProjects: vi.fn(),
+  logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
-interface RouteMocks {
-  userId?: string | null;
-  isMember?: boolean;
-  projects?: unknown;
-}
+vi.mock("@/lib/logger", () => ({ logger: mocks.logger }));
+vi.mock("@/server/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/server/services/team-service", () => ({
+  TEAM_MANAGE_ROLES: ["owner", "admin"],
+  teamService: { requireTeamMembership: mocks.requireTeamMembership },
+}));
+vi.mock("@/server/services/project-service", () => ({
+  PROJECT_MANAGE_ROLES: ["owner", "admin"],
+  projectService: { getTeamProjects: mocks.getTeamProjects },
+}));
 
-const loadRoute = async ({
-  userId = "user-a",
-  isMember = true,
-  projects = [],
-}: RouteMocks = {}) => {
-  vi.resetModules();
+import type { NextRequest } from "next/server";
+import { GET } from "@/app/(app)/api/projects/route";
 
-  const auth = vi.fn(async () => (userId ? { user: { id: userId } } : null));
-  const userHasAccessToTeam = vi.fn(async () => isMember);
-  const getTeamProjects = vi.fn(async () => projects);
+const SESSION = { user: { id: "member_1", email: "member@example.test" } };
 
-  vi.doMock("@/server/auth", () => ({ auth }));
-  vi.doMock("@/server/services/project-service", () => ({
-    projectService: { userHasAccessToTeam, getTeamProjects },
-  }));
+const request = (query: string) =>
+  ({ nextUrl: new URL(`https://example.test/api/projects${query}`) }) as unknown as NextRequest;
 
-  const route = await import(ROUTE);
-  return { route, auth, userHasAccessToTeam, getTeamProjects };
-};
+/** `NextResponse.json` with no init is a 200. */
+const statusOf = (response: unknown) =>
+  (response as { init?: { status?: number } }).init?.status ?? 200;
+const bodyOf = (response: unknown) => (response as { body: unknown }).body;
 
-// The route reads only `nextUrl.searchParams`, so a URL is the whole request.
-const request = (teamId?: string) => {
-  const url = new URL("https://example.test/api/projects");
-  if (teamId !== undefined) url.searchParams.set("teamId", teamId);
-  return { nextUrl: url } as any;
-};
+const forbidden = () =>
+  Object.assign(new Error("You do not have access to that team"), { code: "FORBIDDEN" });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  mocks.auth.mockResolvedValue(SESSION);
+  mocks.requireTeamMembership.mockResolvedValue("member");
+  mocks.getTeamProjects.mockResolvedValue([{ id: "project_1", name: "Mine" }]);
+});
 
 describe("GET /api/projects", () => {
-  afterEach(() => {
-    vi.resetModules();
-    vi.doUnmock("@/server/auth");
-    vi.doUnmock("@/server/services/project-service");
+  it("answers 401 with no session and reads nothing", async () => {
+    mocks.auth.mockResolvedValue(null);
+
+    const response = await GET(request("?teamId=team_victim"));
+
+    expect(statusOf(response)).toBe(401);
+    expect(mocks.requireTeamMembership).not.toHaveBeenCalled();
+    expect(mocks.getTeamProjects).not.toHaveBeenCalled();
   });
 
-  it("answers 401 when there is no session", async () => {
-    const { route, userHasAccessToTeam, getTeamProjects } = await loadRoute({ userId: null });
+  it("answers 400 with no teamId", async () => {
+    const response = await GET(request(""));
 
-    const response = await route.GET(request("team-a"));
-
-    expect(response.status).toBe(401);
-    expect(userHasAccessToTeam).not.toHaveBeenCalled();
-    expect(getTeamProjects).not.toHaveBeenCalled();
+    expect(statusOf(response)).toBe(400);
+    expect(mocks.getTeamProjects).not.toHaveBeenCalled();
   });
 
-  it("answers 400 when teamId is missing", async () => {
-    const { route, getTeamProjects } = await loadRoute();
+  it("answers 403 for a team the caller does not belong to, and does not fetch", async () => {
+    mocks.requireTeamMembership.mockRejectedValue(forbidden());
 
-    const response = await route.GET(request());
+    const response = await GET(request("?teamId=team_victim"));
 
-    expect(response.status).toBe(400);
-    expect(getTeamProjects).not.toHaveBeenCalled();
+    expect(statusOf(response)).toBe(403);
+    expect(mocks.getTeamProjects).not.toHaveBeenCalled();
   });
 
-  // The vulnerability: user A asked for team B's id and got team B's projects
-  // back because the route checked only that *someone* was signed in.
-  it("answers 403 when the caller is not a member of the team", async () => {
-    const { route, userHasAccessToTeam, getTeamProjects } = await loadRoute({
-      userId: "user-a",
-      isMember: false,
-    });
+  it("checks membership with the session user id, not one from the query string", async () => {
+    await GET(request("?teamId=team_1&userId=someone_else"));
 
-    const response = await route.GET(request("team-b"));
-
-    expect(response.status).toBe(403);
-    expect(userHasAccessToTeam).toHaveBeenCalledWith("user-a", "team-b");
-    // Membership has to be decided before the query runs: a 403 built by
-    // filtering a fetched list would still have read another team's rows.
-    expect(getTeamProjects).not.toHaveBeenCalled();
+    expect(mocks.requireTeamMembership).toHaveBeenCalledWith("team_1", "member_1");
   });
 
-  it("returns the team's projects when the caller is a member", async () => {
-    const projects = [{ id: "project-1", name: "Mine", teamId: "team-a" }];
-    const { route, getTeamProjects } = await loadRoute({
-      userId: "user-a",
-      isMember: true,
-      projects,
-    });
+  it("lists the projects for a team the caller belongs to", async () => {
+    const response = await GET(request("?teamId=team_1"));
 
-    const response = await route.GET(request("team-a"));
-
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({ projects });
-    expect(getTeamProjects).toHaveBeenCalledWith("team-a");
+    expect(statusOf(response)).toBe(200);
+    expect(bodyOf(response)).toEqual({ projects: [{ id: "project_1", name: "Mine" }] });
+    expect(mocks.getTeamProjects).toHaveBeenCalledWith("team_1");
   });
 
-  it("never serializes a password hash, even if the service hands one over", async () => {
-    const { route } = await loadRoute({
-      isMember: true,
-      projects: [
-        {
-          id: "project-1",
-          name: "Mine",
-          members: [{ id: "m1", user: { id: "user-a", email: "a@example.test" } }],
-        },
-      ],
-    });
+  it("still answers 500 for a fault that is not a refusal", async () => {
+    mocks.getTeamProjects.mockRejectedValue(new Error("connection reset"));
 
-    const response = await route.GET(request("team-a"));
+    const response = await GET(request("?teamId=team_1"));
 
-    expect(JSON.stringify(response.body)).not.toContain("password");
+    expect(statusOf(response)).toBe(500);
   });
 });

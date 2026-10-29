@@ -1,0 +1,95 @@
+---
+title: "Who Is Calling a Server Action"
+description: "Server actions are public endpoints. Use withActor to take the caller from the session instead of from an argument, then ask the service whether that caller may touch the resource."
+---
+
+# Who Is Calling a Server Action
+
+A server action is a public endpoint. Its id ships in the client bundle, so
+anyone who can load the page can POST it, with any arguments they like and with
+no session at all. The component that renders the form is not a gate, and
+neither is a `useSession()` check in the browser.
+
+This guide covers the two checks every mutating action needs. Feature flags are
+a separate question, answered by
+[`@/server/feature-guard`](/docs/development/feature-flags#server-actions): the
+flag decides whether the action exists for this install, not who may call it.
+
+## The caller comes from the session
+
+Wrap the action in `withActor`. It resolves the session first, refuses before
+the handler body runs, and hands the handler a `userId` the session proved.
+
+```ts
+"use server";
+
+import { withActor } from "@/server/auth-guard";
+
+export const createProject = withActor(async (actor, name: string, teamId: string) => {
+  // actor.userId is the signed-in user. There is no way to pass one in.
+  return projectService.createProject(teamId, name, actor.userId);
+});
+```
+
+The exported signature is the handler's minus the leading `actor`, so the
+action id a client can POST carries only resource arguments. That is the point
+of the wrapper rather than an `if` at the top of the body:
+
+- **No actor argument exists.** `createTeam(userId, name)` looked safe and
+  created a team owned by whatever user id the caller typed. A signature with
+  no actor slot cannot be lied to.
+- **Refusal happens before the body.** A check somewhere inside the handler can
+  land after the thing it was meant to prevent. LAC-5048 passed its own tests
+  against an action that charged a card and refused afterwards.
+
+For an action with no resource arguments, `requireActor()` returns the same
+actor directly.
+
+## The caller has to belong to the resource
+
+A session proves who is calling and nothing else. `deleteTeam(teamId)` with any
+valid session is still a cross-tenant delete, so each action asks the service
+whether this actor may touch this resource:
+
+```ts
+export const deleteTeam = withActor(async (actor, teamId: string) => {
+  await teamService.requireTeamRole(teamId, actor.userId, TEAM_MANAGE_ROLES);
+  return teamService.deleteTeam(teamId);
+});
+```
+
+| Check                                                  | Passes                                            |
+| ------------------------------------------------------ | ------------------------------------------------- |
+| `teamService.requireTeamMembership(teamId, userId)`    | any member of the team                            |
+| `teamService.requireTeamRole(teamId, userId)`          | `owner` or `admin` of the team                    |
+| `projectService.requireProjectRole(projectId, userId)` | `owner` or `admin` of the project, or of its team |
+
+These live in the service, next to the data, so a second caller of
+`teamService.deleteTeam` cannot skip them. Three things they do on purpose:
+
+- **One refusal for every reason.** Missing resource, non-member and
+  under-privileged member all get the same `FORBIDDEN` message. A more helpful
+  message is a membership oracle for any id an attacker already has.
+- **Fail closed without a database.** The `if (!db)` fallbacks in these
+  services write to per-request local storage, which cannot answer an
+  authorization question about a real caller, so they refuse.
+- **Role grants are checked too.** Only an `owner` can hand out ownership, so an
+  `admin` cannot promote itself.
+
+## Testing it
+
+Assert two things, not one: that the call is refused, **and** that the service
+it would have reached was never called. A test that mocks the gate away passes
+against an action that deletes first and refuses after. See
+`tests/unit/server/actions/unauthenticated-team-project-refusals.test.ts`,
+which drives every export of a module generically, so an export added later
+without a guard fails the suite instead of slipping past it.
+
+## Key files
+
+| File                                     | Role                                                  |
+| ---------------------------------------- | ----------------------------------------------------- |
+| `src/server/auth-guard.ts`               | Resolves the actor, refuses an unauthenticated caller |
+| `src/server/feature-guard.ts`            | Refuses a server action when its feature is off       |
+| `src/server/services/team-service.ts`    | Team membership and role checks                       |
+| `src/server/services/project-service.ts` | Project membership and role checks                    |

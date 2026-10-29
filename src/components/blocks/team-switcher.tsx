@@ -3,7 +3,6 @@
 import { CaretSortIcon, CheckIcon } from "@radix-ui/react-icons";
 import { PlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useSession } from "@/lib/auth/use-session";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTeam } from "@/components/providers/team-provider";
@@ -31,6 +30,7 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useSidebar } from "@/components/ui/sidebar";
 import { routes } from "@/config/routes";
+import { useSession } from "@/lib/auth/use-session";
 import { cn } from "@/lib/utils";
 import { type AvatarType, getAvatarUrl } from "@/lib/utils/avatar";
 import { createTeam } from "@/server/actions/teams";
@@ -113,7 +113,7 @@ export function TeamSwitcher({
 
     setIsLoading(true);
     try {
-      const team = await createTeam(userId, newTeamName.trim());
+      const team = await createTeam(newTeamName.trim());
       if (!team) {
         throw new Error("Failed to create team");
       }

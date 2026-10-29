@@ -2,7 +2,6 @@
 
 import { CaretSortIcon, CheckIcon } from "@radix-ui/react-icons";
 import { PlusIcon } from "lucide-react";
-import { useSession } from "@/lib/auth/use-session";
 import * as React from "react";
 import { ProjectDialog } from "@/components/modules/projects/project-dialog";
 import { useTeam } from "@/components/providers/team-provider";
@@ -18,6 +17,7 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { routes } from "@/config/routes";
+import { useSession } from "@/lib/auth/use-session";
 import { cn } from "@/lib/utils";
 
 // Helper to fetch team projects via API
@@ -151,7 +151,7 @@ export const ProjectSwitcher = ({ className, onProjectChange }: ProjectSwitcherP
             )}
             <CommandGroup>
               {session?.user?.id ? (
-                <ProjectDialog userId={session.user.id} variant="create">
+                <ProjectDialog variant="create">
                   <CommandItem onSelect={() => setOpen(false)} className="text-sm">
                     <PlusIcon className="mr-2 h-4 w-4" />
                     Create Project

@@ -2,7 +2,6 @@
 
 import type { ColumnDef } from "@tanstack/react-table";
 import { redirect } from "next/navigation";
-import { useSession } from "@/lib/auth/use-session";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -21,6 +20,7 @@ import { DataTableDialog } from "@/components/ui/data-table/data-table-dialog";
 import { routes } from "@/config/routes";
 import { env } from "@/env";
 import { useTeamId } from "@/hooks/use-team-id";
+import { useSession } from "@/lib/auth/use-session";
 import { LocalProjectStorage } from "@/lib/local-storage/project-storage";
 import { LocalTeamStorage } from "@/lib/local-storage/team-storage";
 import { createProject, deleteProject, updateProject } from "@/server/actions/projects";
@@ -119,7 +119,7 @@ export default function ProjectsPage() {
 
     setIsSubmitting(true);
     try {
-      await createProject(newProjectName, selectedTeamId, session.user.id);
+      await createProject(newProjectName, selectedTeamId);
       await loadProjects();
       setShowCreateDialog(false);
       setNewProjectName("");
