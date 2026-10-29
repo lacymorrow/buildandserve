@@ -81,6 +81,8 @@ describe("AuthService", () => {
     vi.resetAllMocks();
     mocks.envFlags.NEXT_PUBLIC_FEATURE_PAYLOAD_ENABLED = false;
     mocks.ensureUserExists.mockResolvedValue({});
+    // No duplicate Shipkit rows for the email unless a test says so (LAC-5087 refuses those).
+    mocks.findUsersByEmail.mockResolvedValue([]);
     mocks.dbDeleteWhere.mockResolvedValue(undefined);
     mocks.dbUpdateWhere.mockResolvedValue(undefined);
     withoutPayload();
@@ -440,18 +442,27 @@ describe("AuthService", () => {
       expect(result).toEqual({ ok: true, user: { id: createdId, email: "a@example.com" } });
     });
 
-    it("signUp (no redirect) returns ok:false when sign-in fails after creation", async () => {
+    /*
+     * This used to mock `signIn` as resolving `{ ok: false, error: "nope" }`
+     * and assert that shape came back out. Auth.js v5 never produces it on the
+     * server-action path: a refusal throws an AuthError and a success resolves
+     * to a plain destination string. The old assertion documented a contract
+     * that cannot occur, which is part of how the LAC-5021 class survived in
+     * two services at once. The real contract is that the throw propagates.
+     */
+    it("signUp (no redirect) propagates a sign-in failure after creation", async () => {
       withPayload();
       mocks.payload.find.mockResolvedValue({ docs: [] });
       mocks.payload.create.mockResolvedValue({ id: "i", email: "a@example.com" });
-      mocks.signIn.mockResolvedValue({ ok: false, error: "nope" });
+      mocks.signIn.mockRejectedValue(new Error("nope"));
 
-      const result = await AuthService.signUpWithCredentials({
-        email: "a@example.com",
-        password: "password123",
-        redirect: false,
-      });
-      expect(result).toEqual({ ok: false, error: "nope" });
+      await expect(
+        AuthService.signUpWithCredentials({
+          email: "a@example.com",
+          password: "password123",
+          redirect: false,
+        })
+      ).rejects.toThrow("nope");
     });
 
     it("signUp throws when Payload create returns nothing", async () => {
@@ -469,6 +480,60 @@ describe("AuthService", () => {
         AuthService.signInWithCredentials({ email: "bad", password: "x", redirect: false })
       ).rejects.toThrow(CREDENTIALS_MSG);
       expect(mocks.signIn).not.toHaveBeenCalled();
+    });
+
+    /*
+     * Regression cover for the LAC-5021 root cause QA caught on LAC-5023.
+     *
+     * Auth.js v4 named this option `callbackUrl`; v5 named it `redirectTo` and
+     * spreads anything else into the POST body, then computes
+     * `callbackUrl = redirectTo ?? headers.get("Referer") ?? "/"` and lets that
+     * win (`next-auth/lib/actions.js`). Passing the v4 name therefore sent every
+     * user back to whatever page they submitted from, which for /sign-in meant
+     * signing in and landing on /sign-in again. The option name is the contract.
+     */
+    const signInOptions = () => mocks.signIn.mock.calls[0]?.[1] ?? {};
+
+    it("signIn passes the destination as redirectTo, never as callbackUrl", async () => {
+      withPayload();
+      mocks.payload.find.mockResolvedValue({ docs: [{ id: "1", email: "a@example.com" }] });
+      mocks.payload.login.mockResolvedValue({
+        user: { id: "1", email: "a@example.com" },
+        token: "t",
+      });
+      mocks.signIn.mockResolvedValue("http://localhost:3000/dashboard");
+
+      const result = await AuthService.signInWithCredentials({
+        email: "a@example.com",
+        password: "password123",
+        redirect: false,
+        redirectTo: "/dashboard",
+      });
+
+      expect(signInOptions()).toMatchObject({ redirectTo: "/dashboard" });
+      expect(signInOptions()).not.toHaveProperty("callbackUrl");
+      // And the string Auth.js returns is the destination, not an object to
+      // read `.url` off. Reading `.url` yielded undefined and fell back home.
+      expect(result).toEqual({ ok: true, url: "http://localhost:3000/dashboard" });
+    });
+
+    it("signIn uses redirectTo on the redirecting path too", async () => {
+      withPayload();
+      mocks.payload.find.mockResolvedValue({ docs: [{ id: "1", email: "a@example.com" }] });
+      mocks.payload.login.mockResolvedValue({
+        user: { id: "1", email: "a@example.com" },
+        token: "t",
+      });
+
+      await AuthService.signInWithCredentials({
+        email: "a@example.com",
+        password: "password123",
+        redirect: true,
+        redirectTo: "/dashboard",
+      });
+
+      expect(signInOptions()).toMatchObject({ redirect: true, redirectTo: "/dashboard" });
+      expect(signInOptions()).not.toHaveProperty("callbackUrl");
     });
   });
 

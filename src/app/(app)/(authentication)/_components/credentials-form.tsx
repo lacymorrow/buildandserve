@@ -4,7 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { LockClosedIcon } from "@radix-ui/react-icons";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useSession } from "@/lib/auth/use-session";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -22,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { routes } from "@/config/routes";
 import { SEARCH_PARAM_KEYS } from "@/config/search-param-keys";
 import { STATUS_CODES } from "@/config/status-codes";
+import { useSession } from "@/lib/auth/use-session";
 import { signInSchema } from "@/lib/schemas/auth";
 import { getSchemaDefaults } from "@/lib/utils/get-schema-defaults";
 import { signInWithCredentialsAction } from "@/server/actions/auth";
@@ -85,13 +85,21 @@ export function CredentialsForm({ className }: CredentialsFormProps) {
         throw new Error(result.error);
       }
 
-      // If we get here, something unexpected happened but we'll try to handle it gracefully
-      // Still try to update the session and redirect
+      // Signed in. Pick up the new session, then go where the server sent us.
       await updateSession();
       toast.success("Signed in successfully");
-      const resultUrl = new URL(
-        typeof result === "string" ? result : (result?.url ?? nextUrl ?? routes.home)
-      );
+      /*
+       * The destination is normally root-relative: `routes.home` is "/", and a
+       * `nextUrl` is a path. `new URL(relative)` with no base throws, and that
+       * throw landed in the catch below, so the user saw "Signed in
+       * successfully" and "Failed to sign in: Invalid URL" at the same time and
+       * never left /sign-in. LAC-5021.
+       */
+      const destination =
+        result && typeof result === "object" && "url" in result && result.url
+          ? result.url
+          : (nextUrl ?? routes.home);
+      const resultUrl = new URL(destination, window.location.origin);
       // If we are already on the page, same page, we need to do a full window.reload.
 
       if (pathname === resultUrl.pathname) {

@@ -174,10 +174,13 @@ export const signInWithCredentialsAction = withFeature(
         redirectTo,
       });
 
-      if (!result.ok) {
-        return { ok: false, error: result.error ?? "Unknown sign-in error" };
-      }
-
+      /*
+       * `signInWithCredentials` either returns `{ ok: true, url }` or throws, so
+       * there is no failure shape to forward from here. The `!result.ok` branch
+       * that used to sit here read `result.error`, which never existed on that
+       * return; typecheck says so now that the service's type is honest.
+       * Failures arrive in the catch below. LAC-5021.
+       */
       return { ok: true, url: result.url };
     } catch (error: any) {
       // Check if it's an AuthError from next-auth
@@ -213,9 +216,12 @@ export const signUpWithCredentialsAction = withFeature(
     try {
       const result = await AuthService.signUpWithCredentials(parsed.data);
 
-      if (!result.ok || !result.user) {
-        return { ok: false, error: result.error ?? "Sign up failed" };
-      }
+      /*
+       * Same as the sign-in action above: `signUpWithCredentials` returns
+       * `{ ok: true, user }` or throws, so the `!result.ok` branch that used to
+       * sit here read a `result.error` that never existed. The catch below owns
+       * failures. LAC-5021.
+       */
 
       // Send verification email (moved from auth service for clarity)
       try {

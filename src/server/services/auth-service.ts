@@ -406,24 +406,31 @@ export const AuthService = {
           email,
           password,
           redirect: true,
-          callbackUrl: redirectTo,
+          redirectTo,
         });
         return { ok: true, url: redirectTo };
       }
 
-      // Handle non-redirect flow by evaluating the signIn result
-      const result = await signIn("credentials", {
+      /*
+       * Auth.js v5 returns the redirect target as a plain **string** here, not
+       * an `{ ok, url, error }` object (`next-auth/lib/actions.js` ends with
+       * `return redirectUrl`). The old code read `.ok` and `.url` off it, which
+       * are both `undefined` on a string, so a successful sign-in silently lost
+       * its destination and fell back to `routes.home`. LAC-5021.
+       *
+       * A refused sign-in does not arrive here as a value. `@auth/core` is
+       * invoked with `raw` and without `X-Auth-Return-Redirect`, which is the
+       * one branch that rethrows an `AuthError` instead of encoding it in a
+       * redirect URL, so failures land in the catch below.
+       */
+      const destination = await signIn("credentials", {
         email,
         password,
         redirect: false,
-        callbackUrl: redirectTo,
+        redirectTo,
       });
 
-      if (!result || result.ok === false) {
-        return { ok: false, error: result?.error ?? STATUS_CODES.CREDENTIALS.message };
-      }
-
-      return { ok: true, url: result.url ?? redirectTo };
+      return { ok: true, url: typeof destination === "string" ? destination : redirectTo };
     } catch (error) {
       // Only log unexpected errors; credential/auth errors are already logged at origin
       if (!(
@@ -537,22 +544,20 @@ export const AuthService = {
           email,
           password,
           redirect: true,
-          callbackUrl: redirectTo,
+          redirectTo,
         });
         return { ok: true, user: newUser };
       }
 
-      // Non-redirect flow: evaluate the result
-      const result = await signIn("credentials", {
+      // Same two Auth.js v5 contracts as `signInWithCredentials` above: the
+      // option is `redirectTo`, and a refusal throws rather than coming back
+      // as a value. The caller only needs the user, not the destination.
+      await signIn("credentials", {
         email,
         password,
         redirect: false,
-        callbackUrl: redirectTo,
+        redirectTo,
       });
-
-      if (!result || result.ok === false) {
-        return { ok: false, error: result?.error ?? "Sign-up failed" };
-      }
 
       return { ok: true, user: newUser };
     } catch (error) {
