@@ -18,6 +18,10 @@
 #   - Expensive jobs (integration, build, e2e, docs-links) run on pushes to main
 #     and on PRs labeled "ci:full". Add the label when a change touches auth,
 #     payments, the build pipeline, or docs routing.
+#   - The `labeled` trigger is included so applying `ci:full` to an already-open
+#     PR runs the expensive tier (LAC-4098). Every job carries a guard that
+#     skips `labeled` events whose label is not `ci:full`, so other labels do
+#     not burn minutes.
 #   - Locally verified work (upstream syncs, agent PRs) runs `bun run verify`,
 #     pastes the summary in the PR, and commits with "[skip ci]".
 #
@@ -35,6 +39,10 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    # `labeled` is here so applying `ci:full` to an open PR triggers the
+    # expensive tier (LAC-4098). Each job guards against unrelated labels so
+    # the cheap tier does not re-run every time any label is added.
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
 
@@ -55,7 +63,9 @@ env:
 jobs:
   typecheck:
     name: TypeScript
-    if: ${{ vars.ACTIONS_BILLING_OK == 'true' }}
+    # Skip label events for anything other than `ci:full` so unrelated labels
+    # (status, triage, release notes) do not re-run the cheap tier.
+    if: ${{ vars.ACTIONS_BILLING_OK == 'true' && (github.event.action != 'labeled' || github.event.label.name == 'ci:full') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -68,7 +78,7 @@ jobs:
 
   lint:
     name: Lint (biome + eslint + prettier)
-    if: ${{ vars.ACTIONS_BILLING_OK == 'true' }}
+    if: ${{ vars.ACTIONS_BILLING_OK == 'true' && (github.event.action != 'labeled' || github.event.label.name == 'ci:full') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -81,7 +91,7 @@ jobs:
 
   test-unit:
     name: Unit tests (mocked db)
-    if: ${{ vars.ACTIONS_BILLING_OK == 'true' }}
+    if: ${{ vars.ACTIONS_BILLING_OK == 'true' && (github.event.action != 'labeled' || github.event.label.name == 'ci:full') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -97,7 +107,7 @@ jobs:
 
   test-integration:
     name: Integration tests (real Postgres)
-    if: ${{ vars.ACTIONS_BILLING_OK == 'true' && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+    if: ${{ vars.ACTIONS_BILLING_OK == 'true' && (github.event.action != 'labeled' || github.event.label.name == 'ci:full') && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -129,7 +139,7 @@ jobs:
 
   build:
     name: Production build
-    if: ${{ vars.ACTIONS_BILLING_OK == 'true' && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+    if: ${{ vars.ACTIONS_BILLING_OK == 'true' && (github.event.action != 'labeled' || github.event.label.name == 'ci:full') && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     needs: [typecheck, lint]
@@ -151,7 +161,7 @@ jobs:
 
   test-e2e:
     name: E2E (Playwright)
-    if: ${{ vars.ACTIONS_BILLING_OK == 'true' && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+    if: ${{ vars.ACTIONS_BILLING_OK == 'true' && (github.event.action != 'labeled' || github.event.label.name == 'ci:full') && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
     runs-on: ubuntu-latest
     # Includes a production build (~15-25 min) before the Playwright run —
     # keep this above the build job's timeout plus test time.
@@ -210,7 +220,7 @@ jobs:
   # when the provider was introduced. See docs-site/README.md.
   docs-links:
     name: Docs link check (Holocron build)
-    if: ${{ vars.ACTIONS_BILLING_OK == 'true' && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+    if: ${{ vars.ACTIONS_BILLING_OK == 'true' && (github.event.action != 'labeled' || github.event.label.name == 'ci:full') && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
