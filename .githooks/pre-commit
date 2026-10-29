@@ -6,6 +6,63 @@
 
 set -euo pipefail
 
+# --- Reject committed git directories (see LAC-4689) --------------------------
+# Git refuses to `add` a nested `.git/`, so a leaked repository always arrives
+# renamed: the 2024-12-29 leak came in as `.gittt/`. Secrets inside live in
+# packed objects, which are zlib-compressed binary, so `gitleaks` reads nothing
+# out of them. This structural check therefore has to run on its own, before the
+# scan, and it matches on shape rather than on a list of guessed names.
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR -z | tr '\0' '\n')
+
+if [[ -n "${staged}" ]]; then
+  # Packfiles, pack indexes and loose objects only exist inside a git directory.
+  offenders=$(printf '%s\n' "${staged}" |
+    grep -E '(^|/)objects/(pack/[^/]+\.(pack|idx)|[0-9a-f]{2}/[0-9a-f]{38,})$' || true)
+
+  # Any directory holding HEAD plus config/objects/refs is a git directory.
+  # `objects/` and `refs/` alone are not enough: git does not track empty
+  # directories, so a repo with no commits stages only HEAD, config and friends.
+  while IFS= read -r head_path; do
+    [[ -n "${head_path}" ]] || continue
+    dir=${head_path%HEAD}
+    dir=${dir%/}
+    if printf '%s\n' "${staged}" | awk -v prefix="${dir:+${dir}/}" '
+        index($0, prefix) == 1 {
+          rest = substr($0, length(prefix) + 1)
+          if (rest == "config" || rest ~ /^objects\// || rest ~ /^refs\//) hit = 1
+        }
+        END { exit hit ? 0 : 1 }
+      '; then
+      offenders=$(printf '%s\n%s\n' "${offenders}" "${dir:-.}/")
+    fi
+  done < <(printf '%s\n' "${staged}" | grep -E '(^|/)HEAD$' || true)
+
+  offenders=$(printf '%s\n' "${offenders}" | grep -v '^$' | sort -u || true)
+
+  if [[ -n "${offenders}" ]]; then
+    {
+      echo "Refusing to commit: staged paths belong to a git directory."
+      echo
+      printf '%s\n' "${offenders}" | sed 's/^/  /'
+      echo
+      cat <<'EOM'
+A renamed or copied git directory (.gittt/, .git-old/, a vendored checkout)
+hides credentials in compressed packfiles that gitleaks cannot read, which is
+exactly how this project leaked secrets once already.
+
+Remove it from the index, then ignore it:
+  git rm -r --cached <dir>
+  echo '<dir>/' >> .gitignore
+
+If these really are test fixtures, commit with --no-verify and say so in the
+commit message.
+EOM
+    } >&2
+    exit 1
+  fi
+fi
+
 if ! command -v gitleaks >/dev/null 2>&1; then
   cat >&2 <<'EOM'
 gitleaks not found on PATH.
