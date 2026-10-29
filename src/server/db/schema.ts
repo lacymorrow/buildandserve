@@ -124,6 +124,20 @@ export const payments = createTable(
     //
     // Postgres treats NULLs as distinct, so legacy rows with no order_id are
     // left alone without needing a partial index predicate.
+    //
+    // Because this is one key space for every processor and every kind of
+    // sale, "one row per order" only holds if every writer agrees on the key.
+    // Two ways that broke, both fixed in LAC-4803, worth knowing before you
+    // add a third writer:
+    //
+    //   - Use the processor's canonical id, the one read paths look up. The
+    //     Lemon Squeezy importer wrote attributes.identifier while the webhook
+    //     wrote the numeric order id, so one sale became two rows that the
+    //     index could not see as duplicates.
+    //   - Give each id sequence its own prefix. Order ids and subscription ids
+    //     were both written bare, so a subscription id equal to an order id
+    //     lost the ON CONFLICT race and the subscription went unrecorded while
+    //     the log said it already was. Subscriptions are "sub-<id>" now.
     orderIdUnique: uniqueIndex("payment_order_id_unique_idx").on(payment.orderId),
   })
 );

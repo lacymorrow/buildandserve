@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 // @see https://docs.lemonsqueezy.com/api/webhooks
 // @see https://raw.githubusercontent.com/lmsqueezy/nextjs-billing/refs/heads/main/src/app/api/webhook/route.ts
@@ -265,6 +265,63 @@ export async function findOrCreateUser(
 const LEMONSQUEEZY_PROCESSOR = "lemonsqueezy";
 
 /**
+ * The payment.order_id key for a subscription.
+ *
+ * Order ids and subscription ids are two independent Lemon Squeezy sequences,
+ * and both used to be written bare into one column with a unique index over
+ * it. A subscription id that equals an existing order id made the insert lose
+ * the ON CONFLICT race and get logged as a duplicate delivery, so the
+ * subscription was never recorded and the log line said it already was.
+ *
+ * Low probability -- platform-wide order ids outrun subscription ids, so a
+ * store's subscription ids stay below its order ids -- but the failure is
+ * silent, which is the part worth removing. A composite (processor, order_id)
+ * key would not have helped: both writes use the same processor string.
+ *
+ * Note this is not the subscription *payment* key. handleSubscriptionPayment
+ * already writes `<subscription id>-<invoice id>`, which was never ambiguous.
+ */
+const subscriptionOrderKey = (subscriptionId: string): string => `sub-${subscriptionId}`;
+
+/**
+ * Processor strings the Lemon Squeezy write paths use.
+ *
+ * The importer writes "lemonsqueezy", the checkout success page writes
+ * "lemon-squeezy". Both appear in `payment.processor` for the same store, so
+ * any lookup that scopes by processor has to accept either.
+ */
+const LEMONSQUEEZY_PROCESSORS = ["lemonsqueezy", "lemon-squeezy"] as const;
+
+/**
+ * A webhook event that names state this database is never going to have.
+ *
+ * Lemon Squeezy retries every non-2xx delivery on a schedule. A refund for an
+ * order we never recorded, or a status change for a subscription we never
+ * recorded, does not become true on the second attempt -- the row is not
+ * coming. Answering 500 burns the whole retry schedule, leaves the endpoint
+ * looking broken in the provider dashboard, and buries the transient failures
+ * that retries actually do fix.
+ *
+ * So the two failure classes are separated at the throw site rather than in
+ * the catch. This one is reported at error for a human to chase and answered
+ * 200 to stop the retries. Everything else -- database down, driver error,
+ * bug -- still answers 500 and still gets retried.
+ *
+ * Deliberately not thrown for a missing database handle: an unconfigured or
+ * unreachable database is the transient class, and swallowing a refund
+ * because `db` was null would lose money quietly.
+ */
+class UnresolvableWebhookState extends Error {
+  readonly context: Record<string, unknown>;
+
+  constructor(message: string, context: Record<string, unknown>) {
+    super(message);
+    this.name = "UnresolvableWebhookState";
+    this.context = context;
+  }
+}
+
+/**
  * Resolve an ON CONFLICT DO NOTHING collision on payment.order_id.
  *
  * An ON CONFLICT that inserts nothing used to be logged as a duplicate
@@ -434,22 +491,62 @@ async function handleOrderRefunded(payload: WebhookPayload): Promise<void> {
     status: "refunded",
   });
 
-  // Update payment status using transaction
-  await db?.transaction(async (tx) => {
-    const [updatedPayment] = await tx
-      .update(payments)
-      .set({
-        status: "refunded",
-        updatedAt: new Date(),
-      })
-      .where(eq(payments.orderId, data.id))
-      .returning();
 
-    if (!updatedPayment) {
-      logger.warn("Payment not found for refund", { orderId: data.id });
-      throw new Error(`Payment not found for order ${data.id}`);
+  // No transaction: this is a single statement, so it is already atomic, and
+  // the not-found throw below has to escape uncaught to reach the POST catch.
+  if (!db) {
+    throw new Error("Database is not initialized");
+  }
+
+  const refunded = {
+    status: "refunded",
+    updatedAt: new Date(),
+  } as const;
+
+  const updatedPayments = await db
+    .update(payments)
+    .set(refunded)
+    .where(eq(payments.orderId, data.id))
+    .returning({ id: payments.id });
+
+  // Transitional fallback, same shape as the importer existence check and the
+  // subscription lookup. A sale imported before LAC-4803 is keyed on
+  // attributes.identifier, so the canonical numeric id misses it even though
+  // the row exists -- and the backfill is not automatic, so it may not have
+  // run yet. The pre-fix importer wrote the numeric id into
+  // processor_order_id, so retrying there resolves exactly those rows.
+  //
+  // Not limited to one row: a sale that ended up with both a legacy row and a
+  // canonical one is refunded in both places, which is what we want.
+  //
+  // Only reached on a miss, so it costs nothing once the backfill has run.
+  // Drop it together with the identifier half at lemonsqueezy-provider.ts.
+  if (updatedPayments.length === 0) {
+    const legacyKeyed = await db
+      .update(payments)
+      .set(refunded)
+      .where(
+        and(
+          eq(payments.processorOrderId, data.id),
+          inArray(payments.processor, [...LEMONSQUEEZY_PROCESSORS])
+        )
+      )
+      .returning({ id: payments.id });
+
+    if (legacyKeyed.length === 0) {
+      throw new UnresolvableWebhookState(`Payment not found for order ${data.id}`, {
+        webhookEvent: "order_refunded",
+        orderId: data.id,
+        refundedAt: attributes.refunded_at,
+      });
     }
-  });
+
+    logger.warn("Refunded a payment still keyed on the legacy order identifier", {
+      orderId: data.id,
+      paymentIds: legacyKeyed.map((row) => row.id),
+      hint: "run bun run db:backfill-order-ids --apply",
+    });
+  }
 
   logger.info("Order refund processed successfully", {
     orderId: data.id,
@@ -487,7 +584,7 @@ async function handleSubscriptionCreated(payload: WebhookPayload): Promise<void>
     ?.insert(payments)
     .values({
       userId,
-      orderId: data.id, // Use subscription ID as order ID for subscriptions
+      orderId: subscriptionOrderKey(data.id),
       amount: 0, // Subscriptions don't have an upfront amount
       status: attributes.status === "active" ? "completed" : "pending",
       processor: LEMONSQUEEZY_PROCESSOR,
@@ -515,7 +612,7 @@ async function handleSubscriptionCreated(payload: WebhookPayload): Promise<void>
     .returning({ id: payments.id });
 
   if (inserted?.length === 0) {
-    await resolveInsertConflict(data.id, userId, {
+    await resolveInsertConflict(subscriptionOrderKey(data.id), userId, {
       webhookEvent: "subscription_created",
       subscriptionId: data.id,
     });
@@ -564,23 +661,39 @@ async function handleSubscriptionStatusChange(
     status: attributes.cancelled ? "cancelled" : attributes.status,
   });
 
-  // Update subscription status using transaction
-  await db?.transaction(async (tx) => {
+
+  if (!db) {
+    throw new Error("Database is not initialized");
+  }
+
+  // The missing-row case is reported back out of the transaction rather than
+  // thrown inside it, so the error class the POST catch switches on cannot be
+  // wrapped or reclassified by the driver on the way out.
+  const found = await db.transaction(async (tx) => {
     // Key on order_id, the canonical column. handleSubscriptionCreated writes
-    // orderId: data.id for subscriptions, the unique index guarantees that row
-    // is the only one, and the lookup is indexed instead of a sequential scan.
+    // subscriptionOrderKey(data.id), the unique index guarantees that row is
+    // the only one, and the lookup is indexed instead of a sequential scan.
     //
     // Never match on the metadata blob: it embeds custom_data, which comes
     // straight from the checkout query string, so a buyer can plant
     // "subscription_id":"<someone else's id>" on a cheap order and capture
     // another user's cancellation and expiry writes.
+    //
+    // The bare id is a transitional fallback for subscriptions recorded
+    // before the sub- prefix existed. It carries the old ambiguity with an
+    // order id of the same value, which is exactly today's behaviour and no
+    // worse -- a prefixed row is preferred whenever one exists, so new
+    // subscriptions are unambiguous immediately and need no backfill. Drop
+    // the fallback once existing subscription rows have been repointed.
     const existingPayment = await tx.query.payments.findFirst({
-      where: eq(payments.orderId, data.id),
+      where: inArray(payments.orderId, [subscriptionOrderKey(data.id), data.id]),
+      orderBy: (table, { desc }) => [
+        desc(sql`${table.orderId} = ${subscriptionOrderKey(data.id)}`),
+      ],
     });
 
     if (!existingPayment) {
-      logger.warn("Subscription payment not found", { subscriptionId: data.id });
-      throw new Error(`Subscription payment not found for ${data.id}`);
+      return false;
     }
 
     const existingMetadata = JSON.parse(existingPayment.metadata ?? "{}");
@@ -607,7 +720,17 @@ async function handleSubscriptionStatusChange(
         updatedAt: new Date(),
       })
       .where(eq(payments.id, existingPayment.id));
+
+    return true;
   });
+
+  if (!found) {
+    throw new UnresolvableWebhookState(`Subscription payment not found for ${data.id}`, {
+      webhookEvent: eventName,
+      subscriptionId: data.id,
+      subscriptionStatus: attributes.status,
+    });
+  }
 
   logger.info(`Subscription ${eventName} processed successfully`, {
     subscriptionId: data.id,
@@ -833,6 +956,21 @@ export async function POST(request: Request) {
     return new NextResponse("Webhook processed", { status: 200 });
   } catch (error) {
     const processingTime = Date.now() - startTime;
+
+    // State we will never have. Retrying cannot fix it, so stop the retries
+    // and leave an error line naming the event and the id that went
+    // unresolved. The operator has to reconcile this one by hand.
+    if (error instanceof UnresolvableWebhookState) {
+      logger.error("Webhook not applied: no matching record, and a retry cannot create one", {
+        requestId,
+        message: error.message,
+        ...error.context,
+        processingTime,
+      });
+
+      return new NextResponse("Webhook acknowledged, no matching record", { status: 200 });
+    }
+
     logger.error("Webhook processing failed", {
       requestId,
       error:

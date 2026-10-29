@@ -153,6 +153,15 @@ async function rowsForOrder(orderId: string) {
   return await getTestDb().select().from(payments).where(eq(payments.orderId, orderId));
 }
 
+// LAC-4803 item 3: subscription rows are keyed "sub-<subscription id>" so a
+// subscription id cannot collide with an order id in the same unique column.
+// Must track subscriptionOrderKey in the route.
+const subKey = (subscriptionId: string) => `sub-${subscriptionId}`;
+
+async function rowsForSubscription(subscriptionId: string) {
+  return await rowsForOrder(subKey(subscriptionId));
+}
+
 beforeEach(async () => {
   // Seed the buyer so every POST below takes the "found existing user"
   // branch of findOrCreateUser. That keeps these tests on their actual
@@ -203,7 +212,7 @@ describe("POST /webhooks/lemonsqueezy — redelivery leaves one row", () => {
     const second = await POST(signedRequest(subscriptionCreatedPayload(subscriptionId)));
 
     expect(second.status).toBe(200);
-    expect(await rowsForOrder(subscriptionId)).toHaveLength(1);
+    expect(await rowsForSubscription(subscriptionId)).toHaveLength(1);
   });
 });
 
@@ -226,7 +235,7 @@ describe("POST /webhooks/lemonsqueezy — update events are no longer swallowed"
     const res = await POST(signedRequest(subscriptionCancelledPayload(subscriptionId)));
 
     expect(res.status).toBe(200);
-    const [row] = await rowsForOrder(subscriptionId);
+    const [row] = await rowsForSubscription(subscriptionId);
     expect(row?.status, "the cancellation must reach the database").toBe("cancelled");
   });
 
@@ -295,7 +304,7 @@ describe("POST /webhooks/lemonsqueezy — subscription events key on order_id, n
     );
     expect(res.status).toBe(200);
 
-    const [victimRow] = await rowsForOrder(victimSubscriptionId);
+    const [victimRow] = await rowsForSubscription(victimSubscriptionId);
     expect(victimRow?.status, "the cancellation must land on the victim's row").toBe("cancelled");
 
     const [attackerRow] = await rowsForOrder("ord-attacker-plant");
@@ -322,10 +331,127 @@ describe("POST /webhooks/lemonsqueezy — subscription events key on order_id, n
     const res = await POST(
       signedRequest(subscriptionCancelledPayload("sub-never-created", { email: VICTIM_EMAIL }))
     );
-    expect(res.status, "a missing subscription row is a processing error").toBe(500);
+    // 200, not 500: see the unresolvable-state suite below. What matters here
+    // is that the attacker's row is untouched either way.
+    expect(res.status).toBe(200);
 
     const [attackerRow] = await rowsForOrder("ord-attacker-plant-2");
     expect(attackerRow?.status).toBe("completed");
+  });
+});
+
+/**
+ * LAC-4803 item 2. Lemon Squeezy retries every non-2xx delivery. An event
+ * naming a row we do not have cannot be fixed by a retry, so it used to burn
+ * the whole retry schedule and leave the endpoint looking broken, which buried
+ * the transient failures retries do fix.
+ *
+ * These pin the split: unresolvable state is answered 200 and reported at
+ * error, and a transient failure still answers 500 so it still gets retried.
+ */
+/**
+ * LAC-4803 item 3. Order ids and subscription ids are two independent Lemon
+ * Squeezy sequences that both used to be written bare into payment.order_id,
+ * which has a unique index over it. A subscription id equal to an existing
+ * order id lost the ON CONFLICT race and was logged as a duplicate delivery,
+ * so the subscription went unrecorded while the log said it already was.
+ */
+describe("POST /webhooks/lemonsqueezy — a subscription id cannot collide with an order id", () => {
+  it("records a subscription whose id equals an existing order id", async () => {
+    const collidingId = "900100";
+    const errorSpy = vi.spyOn(logger, "error");
+
+    await POST(signedRequest(orderCreatedPayload(collidingId)));
+    const res = await POST(signedRequest(subscriptionCreatedPayload(collidingId)));
+
+    expect(res.status).toBe(200);
+
+    const [orderRow] = await rowsForOrder(collidingId);
+    expect(JSON.parse(String(orderRow?.metadata ?? "{}")).webhook_event).toBe("order_created");
+
+    const subRows = await rowsForSubscription(collidingId);
+    expect(subRows, "the subscription must get its own row, not vanish").toHaveLength(1);
+    expect(JSON.parse(String(subRows[0]?.metadata ?? "{}")).webhook_event).toBe(
+      "subscription_created"
+    );
+
+    expect(
+      errorSpy.mock.calls.some(([message]) => String(message).includes("NOT recorded")),
+      "nothing collided, so nothing should be reported as unrecorded"
+    ).toBe(false);
+  });
+
+  it("applies a status change to the subscription row, not the same-id order row", async () => {
+    const collidingId = "900200";
+
+    await POST(signedRequest(orderCreatedPayload(collidingId)));
+    await POST(signedRequest(subscriptionCreatedPayload(collidingId)));
+    const res = await POST(signedRequest(subscriptionCancelledPayload(collidingId)));
+
+    expect(res.status).toBe(200);
+
+    const [subRow] = await rowsForSubscription(collidingId);
+    expect(subRow?.status, "the cancellation belongs to the subscription").toBe("cancelled");
+
+    const [orderRow] = await rowsForOrder(collidingId);
+    expect(orderRow?.status, "the order must not be cancelled by it").toBe("completed");
+  });
+});
+
+describe("POST /webhooks/lemonsqueezy — a retry that cannot help is not requested", () => {
+  it("a refund for an order we never recorded is acknowledged, not retried", async () => {
+    const errorSpy = vi.spyOn(logger, "error");
+
+    const res = await POST(signedRequest(orderRefundedPayload("ord-never-recorded")));
+
+    expect(res.status, "retrying cannot create the row").toBe(200);
+    expect(await rowsForOrder("ord-never-recorded")).toHaveLength(0);
+    expect(
+      errorSpy.mock.calls.some(
+        ([message, context]) =>
+          String(message).includes("no matching record") &&
+          (context as Record<string, unknown>)?.orderId === "ord-never-recorded"
+      ),
+      "the unreconciled refund must be reported at error, not silently dropped"
+    ).toBe(true);
+  });
+
+  it("a status change for a subscription we never recorded is acknowledged, not retried", async () => {
+    const errorSpy = vi.spyOn(logger, "error");
+
+    const res = await POST(signedRequest(subscriptionCancelledPayload("sub-never-recorded")));
+
+    expect(res.status).toBe(200);
+    expect(
+      errorSpy.mock.calls.some(
+        ([message, context]) =>
+          String(message).includes("no matching record") &&
+          (context as Record<string, unknown>)?.subscriptionId === "sub-never-recorded"
+      ),
+      "the unapplied cancellation must be reported at error"
+    ).toBe(true);
+  });
+
+  it("a refund that fails transiently still asks to be retried", async () => {
+    const orderId = "ord-refund-transient";
+    await POST(signedRequest(orderCreatedPayload(orderId)));
+
+    // A database fault, not missing state. This one a retry can fix, so the
+    // 500 has to survive the new branch in the catch.
+    const db = await import("@/server/db");
+    const updateSpy = vi.spyOn(db.db as never, "update").mockImplementation(() => {
+      throw new Error("connection terminated unexpectedly");
+    });
+
+    try {
+      const res = await POST(signedRequest(orderRefundedPayload(orderId)));
+      expect(res.status, "a transient failure must still be retried").toBe(500);
+    } finally {
+      updateSpy.mockRestore();
+    }
+
+    const [row] = await rowsForOrder(orderId);
+    expect(row?.status, "the refund must not have been applied").toBe("completed");
   });
 });
 

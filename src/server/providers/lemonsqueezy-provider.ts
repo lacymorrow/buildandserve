@@ -1,5 +1,5 @@
 import { lemonSqueezySetup, listOrders, listProducts } from "@lemonsqueezy/lemonsqueezy.js";
-import { eq } from "drizzle-orm";
+import { eq, or } from "drizzle-orm";
 import { env } from "@/env";
 import { logger } from "@/lib/logger";
 import { isTestModeOrder, orderGrantsEntitlement } from "@/lib/payments/test-mode";
@@ -459,7 +459,16 @@ export class LemonSqueezyProvider extends BasePaymentProvider {
 
         return {
           id: order.id,
-          orderId: attributes.identifier,
+          // The numeric order id, not attributes.identifier. payment.order_id
+          // is keyed on the numeric id -- the webhook writes it as `data.id`
+          // and the checkout success page gets it in the `order_id` redirect
+          // param -- so returning the identifier here put one sale in two key
+          // spaces. getAllPaymentsWithUsers keys database rows on the numeric
+          // id and API orders on this field, so the admin payments list also
+          // showed every Lemon Squeezy sale twice, once from each side, with
+          // no key they could ever match on. The identifier is still carried
+          // on `attributes` and stored in metadata.order_identifier.
+          orderId: String(order.id),
           userEmail: attributes.user_email ?? "Unknown",
           userName: attributes.user_name,
           amount,
@@ -533,7 +542,16 @@ export class LemonSqueezyProvider extends BasePaymentProvider {
 
         return {
           id: order.id,
-          orderId: attributes.identifier,
+          // The numeric order id, not attributes.identifier. payment.order_id
+          // is keyed on the numeric id -- the webhook writes it as `data.id`
+          // and the checkout success page gets it in the `order_id` redirect
+          // param -- so returning the identifier here put one sale in two key
+          // spaces. getAllPaymentsWithUsers keys database rows on the numeric
+          // id and API orders on this field, so the admin payments list also
+          // showed every Lemon Squeezy sale twice, once from each side, with
+          // no key they could ever match on. The identifier is still carried
+          // on `attributes` and stored in metadata.order_identifier.
+          orderId: String(order.id),
           userEmail: attributes.user_email ?? "Unknown",
           userName: attributes.user_name,
           amount,
@@ -710,16 +728,36 @@ export class LemonSqueezyProvider extends BasePaymentProvider {
       throw new Error("Database is not initialized");
     }
 
-    // Check if order already exists
+    // getAllOrders now returns the numeric order id here, which is the value
+    // payment.order_id is keyed on everywhere else.
+    const canonicalOrderId = order.orderId == null ? null : String(order.orderId);
+
+    if (!canonicalOrderId) {
+      logger.warn("Skipping order with no processor order id", {
+        orderIdentifier: order.attributes?.identifier,
+      });
+      return { action: "skipped" };
+    }
+
+    // Match either key space. Rows this importer wrote before the fix are
+    // keyed on attributes.identifier, so checking only the canonical id would
+    // insert a second row for an order we already have. Drop the identifier
+    // half once scripts/backfill-payment-order-ids.ts has run everywhere.
+    const legacyOrderId = order.attributes?.identifier ? String(order.attributes.identifier) : null;
+
     const existingPayment = await db
       .select({ id: payments.id })
       .from(payments)
-      .where(eq(payments.orderId, order.orderId))
+      .where(
+        legacyOrderId && legacyOrderId !== canonicalOrderId
+          ? or(eq(payments.orderId, canonicalOrderId), eq(payments.orderId, legacyOrderId))
+          : eq(payments.orderId, canonicalOrderId)
+      )
       .limit(1)
       .then((rows) => rows[0] ?? null);
 
     if (existingPayment) {
-      logger.debug(`Order ${order.orderId} already exists`);
+      logger.debug(`Order ${canonicalOrderId} already exists`);
       return { action: "skipped" };
     }
 
@@ -779,8 +817,8 @@ export class LemonSqueezyProvider extends BasePaymentProvider {
 
     // Create payment record
     await db.insert(payments).values({
-      orderId: order.orderId,
-      processorOrderId: order.id,
+      orderId: canonicalOrderId,
+      processorOrderId: canonicalOrderId,
       userId,
       amount: Math.round(order.amount * 100), // Convert to cents
       status: "completed",
@@ -791,7 +829,7 @@ export class LemonSqueezyProvider extends BasePaymentProvider {
       metadata: JSON.stringify(paymentMetadata),
     });
 
-    logger.debug(`Successfully imported LemonSqueezy order ${order.orderId}`);
+    logger.debug(`Successfully imported LemonSqueezy order ${canonicalOrderId}`);
     return { action: "imported", userCreated };
   }
 
