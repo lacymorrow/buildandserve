@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { cache } from "react";
 import { adminConfig } from "@/config/admin-config";
 import { logger } from "@/lib/logger";
 import { db } from "@/server/db";
@@ -73,34 +74,27 @@ async function resolveAdminCandidates({
 }
 
 /**
- * Check if a user is an admin based on:
- * 1. Email configuration (admin emails and domains), for a verified account
- * 2. Database role check
- * 3. RBAC permissions
+ * The admin checks, memoized for the life of one server render.
  *
- * There used to be a fourth check: existence in Payload's `users` collection.
- * It is gone, and it must not come back in that shape. See the note at the
- * bottom of this function (LAC-5048).
+ * React's cache() keys on argument identity, and objects are keyed by
+ * reference through a WeakMap. Every callsite builds a fresh
+ * `{ email, userId }` literal, so wrapping the public signature directly
+ * would never produce a hit. The key has to be flat primitives, which is why
+ * this inner function takes positional arguments and `isAdmin` below does the
+ * unpacking.
+ *
+ * Two consequences worth knowing:
+ * - Outside a server render (route handlers, scripts, tests) React's cache()
+ *   degrades to a plain call. Correctness does not depend on the memo.
+ * - A result reached by swallowing an RBAC error is memoized like any other.
+ *   Within a single render that retry would fail the same way, and the
+ *   swallowed path returns false, so the sticky answer is the safe one.
  *
  * Every check below is decided over *all* the account rows that could be the
  * caller, and grants only when they agree. See `resolveAdminCandidates` and
  * the note above check 1 for why that is the only safe fold (LAC-5087).
- *
- * @param email The email address to check
- * @param userId Optional user ID, preferred over the email when it resolves
- * @returns Boolean indicating if the user is an admin
  */
-export async function isAdmin({
-  email,
-  userId,
-}: {
-  email?: string | null;
-  userId?: string;
-}): Promise<boolean> {
-  if (typeof email !== "string") {
-    return false;
-  }
-
+const checkAdmin = cache(async (email: string, userId?: string): Promise<boolean> => {
   // Load the account first. The config check below used to run against the raw
   // email string alone, which meant anyone who could present a matching address
   // was an admin, whether or not they had ever proved they owned it.
@@ -203,6 +197,38 @@ export async function isAdmin({
   // `/cms` panel is unaffected either way: it authenticates against Payload,
   // not against this function.
   return false;
+});
+
+/**
+ * Check if a user is an admin based on:
+ * 1. Email configuration (admin emails and domains), for a verified account
+ * 2. Database role check
+ * 3. RBAC permissions
+ *
+ * There used to be a fourth check: existence in Payload's `users` collection.
+ * It is gone, and it must not come back in that shape. See the note at the end
+ * of `checkAdmin` above (LAC-5048).
+ *
+ * Memoized per server render; see `checkAdmin` above.
+ *
+ * @param email The email address to check
+ * @param userId Optional user ID for RBAC check
+ * @returns Boolean indicating if the user is an admin
+ */
+export async function isAdmin({
+  email,
+  userId,
+}: {
+  email?: string | null;
+  userId?: string;
+}): Promise<boolean> {
+  if (typeof email !== "string") {
+    return false;
+  }
+
+  // Always pass both positions. React's cache() keys on arguments.length, so
+  // calling with one argument and with (email, undefined) would miss.
+  return checkAdmin(email, userId);
 }
 
 /**
