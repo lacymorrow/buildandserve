@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
 import { routes } from "@/config/routes";
 import { SEARCH_PARAM_KEYS } from "@/config/search-param-keys";
@@ -41,56 +40,11 @@ interface AuthOptions {
  */
 const PASSWORD_RESET_SENT_MESSAGE = "Password reset email sent if account exists";
 
-// Constants for password hashing
-const SALT_LENGTH = 32;
-const KEY_LENGTH = 64;
-const SCRYPT_OPTIONS = {
-  N: 16384, // CPU/memory cost parameter
-  r: 8, // Block size parameter
-  p: 1, // Parallelization parameter
-} as const;
-
-// Promisify scrypt
-const scrypt = promisify<string | Buffer, Buffer, number, crypto.ScryptOptions, Buffer>(
-  crypto.scrypt
-);
-
-/**
- * Hash a password using scrypt
- * @param password The plain text password to hash
- * @returns A string containing the salt and hash, separated by a colon
- */
-async function _hashPassword(password: string): Promise<string> {
-  const salt = crypto.randomBytes(SALT_LENGTH);
-  const derivedKey = await scrypt(password, salt, KEY_LENGTH, SCRYPT_OPTIONS);
-  return `${salt.toString("hex")}:${derivedKey.toString("hex")}`;
-}
-
-/**
- * Verify a password against a hash
- * @param password The plain text password to verify
- * @param hash The hash to verify against (in format salt:hash)
- * @returns True if the password matches, false otherwise
- */
-async function _verifyPassword(password: string, storedHash: string): Promise<boolean> {
-  try {
-    const parts = storedHash.split(":");
-    if (parts.length !== 2) return false;
-
-    // Explicitly type the parts to ensure they are strings
-    const saltHex: string = parts[0] ?? "";
-    const hashHex: string = parts[1] ?? "";
-
-    // Create buffers from the hex strings
-    const salt = Buffer.from(saltHex, "hex");
-    const hash = Buffer.from(hashHex, "hex");
-
-    const derivedKey = await scrypt(password, salt, KEY_LENGTH, SCRYPT_OPTIONS);
-    return crypto.timingSafeEqual(hash, derivedKey);
-  } catch {
-    return false;
-  }
-}
+// This service does not hash or verify passwords. Both credentials paths own
+// their own verification: the Auth.js provider calls `payload.login()` (the
+// Payload `users` collection is `auth: true`), and Better Auth checks the hash
+// it wrote to `accounts.password`. A scrypt pair lived here with zero call
+// sites until LAC-4769 removed it; do not add one back without a caller.
 
 /**
  * Authentication service for handling user authentication and authorization
