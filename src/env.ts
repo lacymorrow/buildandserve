@@ -93,27 +93,7 @@ const serverSchema = {
   // AI Services
   OPENAI_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
-  DEEPSEEK_API_KEY: z.string().optional(),
-  ELEVENLABS_API_KEY: z.string().optional(),
-  FAL_API_KEY: z.string().optional(),
-  FIRECRAWL_API_KEY: z.string().optional(),
   GOOGLE_GEMINI_API_KEY: z.string().optional(),
-  HUGGINGFACE_API_KEY: z.string().optional(),
-  PERPLEXITY_API_KEY: z.string().optional(),
-  REPLICATE_API_KEY: z.string().optional(),
-
-  // Trading APIs
-  ALPACA_API_KEY: z.string().optional(),
-  ALPACA_SECRET_KEY: z.string().optional(),
-  ALPACA_BASE_URL: z.string().url().optional(),
-  ALPHA_VANTAGE_API_KEY: z.string().optional(),
-  STOCKTWITS_ACCESS_TOKEN: z.string().optional(),
-
-  // Social Media
-  TWITTER_API_KEY: z.string().optional(),
-  TWITTER_API_SECRET: z.string().optional(),
-  TWITTER_ACCESS_TOKEN: z.string().optional(),
-  TWITTER_ACCESS_TOKEN_SECRET: z.string().optional(),
 
   // Payments
   LEMONSQUEEZY_API_KEY: z.string().optional(),
@@ -122,7 +102,6 @@ const serverSchema = {
 
   // Polar
   POLAR_ACCESS_TOKEN: z.string().optional(),
-  POLAR_PLATFORM_URL: z.string().optional(),
 
   // Stripe
   STRIPE_SECRET_KEY: z.string().optional(),
