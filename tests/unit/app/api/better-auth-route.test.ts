@@ -9,11 +9,21 @@ const loadRoute = async (enabled: boolean, handler = vi.fn(() => new Response("o
   return { route: await import(ROUTE), handler };
 };
 
+const loadRouteWithFailingConfig = async () => {
+  vi.resetModules();
+  vi.doMock("@/env", () => ({ env: { NEXT_PUBLIC_FEATURE_BETTER_AUTH_ENABLED: true } }));
+  vi.doMock("@/server/better-auth/config", () => {
+    throw new Error("boom: config failed to initialize");
+  });
+  return { route: await import(ROUTE) };
+};
+
 describe("better auth route", () => {
   afterEach(() => {
     vi.resetModules();
     vi.doUnmock("@/env");
     vi.doUnmock("@/server/better-auth/config");
+    vi.restoreAllMocks();
   });
 
   it("answers 404 on both verbs when the feature is off", async () => {
@@ -35,5 +45,21 @@ describe("better auth route", () => {
     expect((await route.POST(request)).status).toBe(200);
     expect(handler).toHaveBeenCalledTimes(2);
     expect(handler).toHaveBeenCalledWith(request);
+  });
+
+  it("falls back to the 404 gate when the config module throws at import time", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { route } = await loadRouteWithFailingConfig();
+    const request = new Request("https://example.test/api/better-auth/ok");
+
+    const getResponse = await route.GET(request);
+    const postResponse = await route.POST(request);
+
+    expect(getResponse.status).toBe(404);
+    expect(await getResponse.text()).toBe("Better Auth is not configured");
+    expect(postResponse.status).toBe(404);
+    expect(await postResponse.text()).toBe("Better Auth is not configured");
+    // Stack is logged so the misconfig stays visible in platform logs.
+    expect(errorSpy).toHaveBeenCalled();
   });
 });
