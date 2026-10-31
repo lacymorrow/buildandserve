@@ -124,8 +124,7 @@ export function MyComponent() {
 ### Add Database Schema
 
 ```bash
-bun run db:generate
-# Edit the migration file
+bun run db:generate   # writes src/migrations/NNNN_*.sql; review and commit it
 bun run db:migrate
 ```
 

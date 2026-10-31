@@ -50,9 +50,9 @@ on the line; raising the baseline needs a reason in the PR body. See
 ```bash
 bun run db:generate    # Generate Drizzle schema
 bun run db:migrate     # Run database migrations
-bun run db:push        # Push schema to database
+bun run db:push        # Push schema to a LOCAL dev database only; use db:migrate everywhere else
 bun run db:studio      # Open Drizzle Studio
-bun run db:reset       # Reset database (drop, generate, migrate, push)
+bun run db:reset       # Reset database (drop, migrate)
 bun run db:seed        # Seed database with test data
 ```
 
@@ -240,8 +240,8 @@ Gated: `ci.yml`, `gitleaks.yml`, `registry.yml`, `codeql.yml`, `deployment-check
 ### Database Schema Changes
 
 1. Modify schema in `src/server/db/schema.ts`
-2. Run `bun run db:generate` to create migration
-3. Run `bun run db:migrate` to apply changes
+2. Run `bun run db:generate` to create a migration in `src/migrations`, review it, and commit it
+3. Run `bun run db:migrate` to apply changes (see docs/features/database.mdx, "Database migrations")
 4. Update TypeScript types if needed
 
 ### Adding New Routes
@@ -309,7 +309,7 @@ See `src/config/features-config.ts` for the complete flag detection logic.
 
 - **Type errors** - Run `bun run typecheck` and fix before proceeding
 - **Linting failures** - Run `bun run lint:fix` to auto-fix issues
-- **Database connection** - Check `DATABASE_URL` and run `bun run db:push`
+- **Database connection** - Check `DATABASE_URL` and run `bun run db:migrate`
 - **Build failures** - Try `bun run clean` then `bun run build`
 - **Out of Memory (OOM) errors** - locally, trim large Server Component imports. On Vercel this was fixed on 2026-10-25 by `78f5023a`; a new one is worth investigating rather than redeploying. Read `errorCode` first (see the CI section above)
 

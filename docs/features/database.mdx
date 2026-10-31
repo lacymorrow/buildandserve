@@ -15,13 +15,35 @@ DB_PREFIX=your_prefix  # optional, prefixes table names
 ## Commands
 
 ```bash
-bun run db:generate    # generate Drizzle schema from code
-bun run db:migrate     # run migrations
-bun run db:push        # push schema directly (dev shortcut)
+bun run db:generate    # write a new migration in src/migrations from schema changes
+bun run db:migrate     # apply committed migrations (use this everywhere but local dev)
+bun run db:check       # verify the migration history is internally consistent
+bun run db:push        # push schema directly (local throwaway dev database only)
 bun run db:studio      # open Drizzle Studio (visual DB browser)
-bun run db:reset       # drop + regenerate + migrate + push
+bun run db:reset       # drop + migrate
 bun run db:seed        # seed with test data
 ```
+
+## Database migrations
+
+Schema changes ship as SQL files in `src/migrations`, tracked by `meta/_journal.json`. Apply them with `bun run db:migrate` (or `bun run db:sync`, which also runs Payload's migrations). Use `db:push` only on a database you can throw away: it diffs the live database and applies whatever it finds, with no history, so a schema change synced from upstream reaches production unreviewed or not at all.
+
+Changing the schema:
+
+1. Edit `src/server/db/schema.ts`.
+2. `bun run db:generate`, then read the SQL it wrote and commit it with the schema change.
+3. `bun run db:migrate` against each environment before the new code deploys.
+
+The history has two files so that both kinds of database work:
+
+- `0000_baseline.sql` is the schema as `db:push` built it before Better Auth moved onto the shared auth tables.
+- `0001_auth_columns_and_schema_catchup.sql` adds everything since: the Better Auth columns, the foreign key indexes, the `customer` table, the payment `order_id` unique index, `temporary_link.used_at`, and clearing the `email_verified` default. It also backfills `id` on existing account, session and verification token rows.
+
+Both files are idempotent (`IF NOT EXISTS`, and `DO` blocks for types and constraints). On an empty database they build the full schema. On a database built earlier with `db:push`, the baseline finds everything present and does nothing, and `0001` adds only what is missing. Nothing is dropped. New migrations written by `db:generate` after these two are plain drizzle output and need not be idempotent.
+
+The first time you run `db:migrate` against a push-built database, drizzle has no record of applying anything, so it runs both files. That is intended. Back up first as you would for any schema change.
+
+`bun run db:check` fails if the snapshots disagree with each other, and `tests/unit/migrations` fails if a journal entry lacks its SQL file or snapshot. Neither needs a database. `DB_PREFIX` must match the prefix the database was built with, because the SQL names tables with it. These files use `shipkit`; if you use another prefix, regenerate the baseline: `DB_PREFIX=yours bun run db:generate` against an old checkout, or replace `shipkit_` in both files.
 
 ## Schema
 
@@ -41,7 +63,7 @@ records events, and from `users`, which records accounts on one deployment.
 database; `(provider, provider_customer_id)` is the key that makes a replayed
 webhook idempotent.
 
-Fresh installs get it from `db:push`. An existing database needs this, with
+Migration `0001` creates it. If you must apply it by hand, use this, with
 `shipkit` replaced by your `DB_PREFIX`:
 
 ```sql
@@ -81,8 +103,7 @@ that never says anything about verification reads as unverified. This matters be
 email is verified; under the old default, any insert that omitted the column produced an account
 that satisfied that check.
 
-Fresh installs get the new column from `db:push`. A database created before this change keeps the
-old default until you run `bun run db:push`, which emits:
+Migration `0001` clears the default. By hand:
 
 ```sql
 ALTER TABLE "your_prefix_user" ALTER COLUMN "email_verified" DROP DEFAULT;
@@ -106,7 +127,7 @@ column:
 ALTER TABLE "your_prefix_temporary_link" ADD COLUMN "used_at" timestamp with time zone;
 ```
 
-`bun run db:push` emits it for you. Run it **before** deploying the code: the service reads and
+Migration `0001` adds it. Run `bun run db:migrate` **before** deploying the code: the service reads and
 writes `used_at` on every link read, so the new build errors against a database that lacks the
 column. The column is nullable with no default, so links created before the upgrade are treated as
 unused and work once more.

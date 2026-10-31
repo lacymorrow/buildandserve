@@ -99,11 +99,10 @@ Use Drizzle Kit for schema migrations:
 # Generate migration
 npx drizzle-kit generate
 
-# Apply to database
-bun run db:push
+# Apply to database (staging, production, any shared database)
+bun run db:migrate
 
-# Or use migrate for production
-npx drizzle-kit migrate
+# db:push is for a throwaway local database only
 ```
 
 ### Migration Safety
