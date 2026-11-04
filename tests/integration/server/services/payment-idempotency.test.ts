@@ -26,7 +26,10 @@ async function seedUser() {
 }
 
 async function rowsForOrder(orderId: string) {
-  return await getTestDb().select().from(payments).where(sql`order_id = ${orderId}`);
+  return await getTestDb()
+    .select()
+    .from(payments)
+    .where(sql`order_id = ${orderId}`);
 }
 
 function paymentValues(overrides: Record<string, unknown> = {}) {
@@ -92,7 +95,10 @@ describe("payment.order_id uniqueness", () => {
     await db.insert(payments).values(paymentValues({ orderId: null, processorOrderId: null }));
     await db.insert(payments).values(paymentValues({ orderId: null, processorOrderId: null }));
 
-    const rows = await db.select().from(payments).where(sql`order_id IS NULL`);
+    const rows = await db
+      .select()
+      .from(payments)
+      .where(sql`order_id IS NULL`);
     expect(rows.length).toBe(2);
   });
 });

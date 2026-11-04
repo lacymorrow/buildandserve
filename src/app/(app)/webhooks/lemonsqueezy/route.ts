@@ -491,7 +491,6 @@ async function handleOrderRefunded(payload: WebhookPayload): Promise<void> {
     status: "refunded",
   });
 
-
   // No transaction: this is a single statement, so it is already atomic, and
   // the not-found throw below has to escape uncaught to reach the POST catch.
   if (!db) {
@@ -660,7 +659,6 @@ async function handleSubscriptionStatusChange(
     plan: attributes.variant_name,
     status: attributes.cancelled ? "cancelled" : attributes.status,
   });
-
 
   if (!db) {
     throw new Error("Database is not initialized");
