@@ -62,7 +62,24 @@ const eslintConfig = [
 		plugins: {
 			"react-hooks": pluginReactHooks,
 		},
-		rules: pluginReactHooks.configs.recommended.rules,
+		rules: {
+			...pluginReactHooks.configs.recommended.rules,
+			// The React Compiler rules ship in `recommended` at ERROR severity as of
+			// eslint-plugin-react-hooks 7.x, which reaches us transitively through
+			// eslint-config-next (`^7.1.0`) rather than a pin of our own. They report
+			// 51 findings in 27 files on code nobody touched, so spreading
+			// `recommended` as-is makes `bun run lint` red on main and the gate stops
+			// carrying information (LAC-4092). Demoted to `warn`: this repo gates on
+			// the error/warning split, errors held at zero.
+			// These are real correctness rules, not style. Triage and per-rule
+			// promotion back to `error` is tracked in LAC-6951, which records the
+			// counts; do not promote a rule without fixing its findings.
+			"react-hooks/error-boundaries": "warn",
+			"react-hooks/set-state-in-effect": "warn",
+			"react-hooks/immutability": "warn",
+			"react-hooks/preserve-manual-memoization": "warn",
+			"react-hooks/refs": "warn",
+		},
 	},
 
 	// Next.js plugin (core-web-vitals includes recommended)

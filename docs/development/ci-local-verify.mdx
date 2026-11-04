@@ -90,6 +90,21 @@ Run `bun run lint:ratchet --write` and commit `biome-baseline.json` with the cha
 
 Raising the baseline is not the fix, and a baseline diff going the wrong way is the one thing a reviewer should stop on. Prefer a `// biome-ignore lint/rule: <reason>` on the line, which documents the exception where it lives. If a rule genuinely has to grow, say why in the PR body and run `--write`.
 
+### A toolchain bump can turn the gate red on its own
+
+Both linters ship new rules at **error** severity in their recommended presets, and both of ours float ahead of the config that configures them. This has made `bun run lint` red on `main` twice with nobody touching the code (LAC-4092):
+
+- **biome.** `package.json` pinned 2.6.3 while `biome-baseline.json` was measured under 2.5.13, and 2.6 added `correctness/noComponentHookFactories` as an error. Fourteen findings, mostly vendored shadcn components and tests. Anyone whose `node_modules` predated the pin saw a green `lint` and could not reproduce the failure, which is the worst version of this bug.
+- **eslint.** `eslint-plugin-react-hooks` is not in our `package.json` at all. It arrives through `eslint-config-next` as `^7.1.0`, and 7.x folds the React Compiler rules into `configs.recommended` at error. Fifty-one findings in 27 files.
+
+The fix in both cases is the same shape, and it is not "fix 65 findings inside the unblocking PR":
+
+1. Demote the new rule to `warn` where the preset is spread, with a comment saying which version introduced it and why the findings were not fixed here.
+2. Record the count so it cannot grow: `bun run lint:ratchet --write` for biome, and for eslint the issue body, since eslint has no baseline file.
+3. File the triage as its own issue with the per-rule counts, and promote the rule back to `error` in the PR that fixes its findings. Never promote a rule and suppress its findings.
+
+Keep `biome.json`'s `$schema` on the pinned version too. A mismatch there is itself a `deserialize` diagnostic, it counts toward the ratchet, and it is the cheapest available signal that the config and the CLI have drifted apart.
+
 ### What it refuses to assume
 
 - **A truncated run is not an improvement.** Biome caps output at 20 diagnostics by default and drops the rest silently; the ticket that produced this gate was filed on an undercount. The script passes `--max-diagnostics=10000` and then checks `diagnosticsNotPrinted` is zero, because a truncated measurement would read as a repo-wide win and rewrite every count downward.
