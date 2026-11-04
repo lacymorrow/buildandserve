@@ -18,7 +18,7 @@ Disable explicitly with `DISABLE_BUILDER=true`.
 
 ## How It Works
 
-1. Register custom components in `src/builder-registry.ts`
+1. Register custom components in `src/lib/builder-io/builder-registry.ts`
 2. Create/edit pages in the Builder.io visual editor at [builder.io/app](https://builder.io/app)
 3. Pages render at `/builder.io/{slug}` or through the unified catch-all route
 4. Content is fetched from Builder.io's API and rendered client-side
@@ -48,10 +48,10 @@ Section with heading, description, and up to two buttons. Supports background im
 
 ## Adding Custom Components
 
-Create a component in `src/components/modules/builder/`:
+Create a component in `src/lib/builder-io/components/`:
 
 ```tsx
-// src/components/modules/builder/pricing.tsx
+// src/lib/builder-io/components/pricing.tsx
 export function Pricing({ title, plans }: PricingProps) {
   return (
     <section>
@@ -62,11 +62,11 @@ export function Pricing({ title, plans }: PricingProps) {
 }
 ```
 
-Register it in `src/builder-registry.ts`:
+Register it in `src/lib/builder-io/builder-registry.ts`:
 
 ```tsx
 import { Builder } from "@builder.io/react";
-import { Pricing } from "@/components/modules/builder/pricing";
+import { Pricing } from "./components/pricing";
 
 Builder.registerComponent(Pricing, {
   name: "Pricing",
@@ -109,11 +109,18 @@ See [Component Registry](/docs/features/registry) for setup.
 
 ## Key Files
 
+Everything Builder.io needs lives in `src/lib/builder-io/`, plus the one Next
+config entry. The two routes below reach the SDK through that directory and
+never import `@builder.io/*` directly, which is what keeps the integration
+liftable (LAC-3824).
+
 | File                                                         | Purpose                                        |
 | ------------------------------------------------------------ | ---------------------------------------------- |
-| `src/builder-registry.ts`                                    | Component registration                         |
+| `src/lib/builder-io/builder-registry.ts`                     | Component registration                         |
 | `src/lib/builder-io/builder-io.tsx`                          | Renderer component (`RenderBuilderContent`)    |
+| `src/lib/builder-io/builder-sdk.ts`                          | Lazy server SDK and page lookup                |
+| `src/lib/builder-io/components/`                             | Builder-specific components (hero, cta, stats) |
+| `src/lib/builder-io/builder-io.css`                          | Style overrides                                |
+| `src/config/nextjs/with-builder.ts`                          | Next.js config entry (`withBuilderConfig`)     |
 | `src/app/(app)/[...slug]/page.tsx`                           | Unified CMS catch-all (Payload + Builder.io)   |
 | `src/app/(app)/(integrations)/builder.io/[...slug]/page.tsx` | Standalone Builder.io route                    |
-| `src/components/modules/builder/`                            | Builder-specific components (hero, cta, stats) |
-| `src/styles/builder-io.css`                                  | Style overrides                                |

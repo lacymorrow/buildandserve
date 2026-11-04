@@ -1,8 +1,8 @@
 "use client";
 import { Builder, builder } from "@builder.io/react";
-import { CTA } from "./components/modules/builder/cta";
-import { Hero } from "./components/modules/builder/hero";
-import { Stats } from "./components/modules/builder/stats";
+import { CTA } from "./components/cta";
+import { Hero } from "./components/hero";
+import { Stats } from "./components/stats";
 
 builder.init(process.env.NEXT_PUBLIC_BUILDER_API_KEY!);
 

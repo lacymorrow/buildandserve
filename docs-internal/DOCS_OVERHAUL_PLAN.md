@@ -190,7 +190,7 @@ There are ~20 server action files. Document the pattern:
 
 - 103 lines
 - Verify Builder.io integration is current
-- Reference `src/builder-registry.ts`
+- Reference `src/lib/builder-io/builder-registry.ts`
 
 ### `docs/features/waitlist.mdx`
 

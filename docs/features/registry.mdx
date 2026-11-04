@@ -213,10 +213,11 @@ npx shadcn add @shipkit/builder-io
 
 - `app/builder.io/[...slug]/page.tsx` — Standalone catch-all route
 - `lib/builder-io/builder-io.tsx` — `RenderBuilderContent` component
-- `builder-registry.ts` — Component registration (Hero, Stats, CTA)
-- `components/modules/builder/` — 5 Builder.io block components
+- `lib/builder-io/builder-sdk.ts` — Lazy server SDK and page lookup
+- `lib/builder-io/builder-registry.ts` — Component registration (Hero, Stats, CTA)
+- `lib/builder-io/components/` — 5 Builder.io block components
+- `lib/builder-io/builder-io.css` — Builder.io overrides
 - `config/nextjs/with-builder.ts` — Next.js config wrapper
-- `styles/builder-io.css` — Builder.io overrides
 
 **Dependencies:** `@builder.io/react`, `@builder.io/sdk`, `@builder.io/dev-tools`
 

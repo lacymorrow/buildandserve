@@ -12,38 +12,19 @@
  * unclaimed URL and most of those resolve from Payload or 404, so neither the
  * server SDK nor the 223 KB React renderer belongs on the critical path for a
  * request that never touches Builder (LAC-2372). The renderer is deferred in
- * builder-content.tsx; the server SDK is deferred below.
+ * builder-content.tsx; the server SDK is deferred in builder-sdk.ts.
  */
 import { env } from "@/env";
 import { RenderBuilderContent } from "@/lib/builder-io/builder-content";
+import { type BuilderContent, getBuilderPage } from "@/lib/builder-io/builder-sdk";
 import { getPayloadClient } from "@/lib/payload/payload";
 import type { Media, Page as PayloadPage } from "@/payload-types";
-import "@/styles/builder-io.css";
-import type { BuilderContent, builder as BuilderClient } from "@builder.io/sdk";
+import "@/lib/builder-io/builder-io.css";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense, cache } from "react";
 import type { PageBlock } from "@/types/blocks";
 import { BlockRenderer } from "@/app/(cms)/payload-blocks";
-
-// Module-level memo so the SDK import and init happen at most once per server
-// instance, and only on a request that reaches the Builder lookup.
-let builderSdk: Promise<typeof BuilderClient> | null = null;
-
-const getBuilderSdk = (apiKey: string) => {
-  // Clear the memo if the import or init fails, so a transient failure does
-  // not pin a rejected promise for the life of the server instance.
-  builderSdk ??= import("@builder.io/sdk")
-    .then(({ builder }) => {
-      builder.init(apiKey);
-      return builder;
-    })
-    .catch((error) => {
-      builderSdk = null;
-      throw error;
-    });
-  return builderSdk;
-};
 
 interface PageProps {
   params: Promise<{
@@ -155,15 +136,10 @@ const getPageData = cache(
     // than load it to make a request that is guaranteed to fail.
     if (env.NEXT_PUBLIC_FEATURE_BUILDER_ENABLED && env.NEXT_PUBLIC_BUILDER_API_KEY) {
       try {
-        const builder = await getBuilderSdk(env.NEXT_PUBLIC_BUILDER_API_KEY);
-        const builderContent = await builder
-          .get("page", {
-            userAttributes: {
-              urlPath: `/${slugString}`,
-            },
-            prerender: false,
-          })
-          .toPromise();
+        const builderContent = await getBuilderPage(
+          env.NEXT_PUBLIC_BUILDER_API_KEY,
+          `/${slugString}`
+        );
 
         if (builderContent) {
           return { source: "builder", data: builderContent };

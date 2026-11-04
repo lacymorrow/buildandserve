@@ -585,39 +585,44 @@
           "target": "~/src/lib/builder-io/builder-content.tsx"
         },
         {
-          "path": "src/builder-registry.ts",
+          "path": "src/lib/builder-io/builder-sdk.ts",
           "type": "registry:lib",
-          "target": "~/src/builder-registry.ts"
+          "target": "~/src/lib/builder-io/builder-sdk.ts"
         },
         {
-          "path": "src/components/modules/builder/index.ts",
-          "type": "registry:component",
-          "target": "~/src/components/modules/builder/index.ts"
+          "path": "src/lib/builder-io/builder-registry.ts",
+          "type": "registry:lib",
+          "target": "~/src/lib/builder-io/builder-registry.ts"
         },
         {
-          "path": "src/components/modules/builder/cta.tsx",
+          "path": "src/lib/builder-io/components/index.ts",
           "type": "registry:component",
-          "target": "~/src/components/modules/builder/cta.tsx"
+          "target": "~/src/lib/builder-io/components/index.ts"
         },
         {
-          "path": "src/components/modules/builder/hero.tsx",
+          "path": "src/lib/builder-io/components/cta.tsx",
           "type": "registry:component",
-          "target": "~/src/components/modules/builder/hero.tsx"
+          "target": "~/src/lib/builder-io/components/cta.tsx"
         },
         {
-          "path": "src/components/modules/builder/stats.tsx",
+          "path": "src/lib/builder-io/components/hero.tsx",
           "type": "registry:component",
-          "target": "~/src/components/modules/builder/stats.tsx"
+          "target": "~/src/lib/builder-io/components/hero.tsx"
         },
         {
-          "path": "src/components/modules/builder/features-grid.tsx",
+          "path": "src/lib/builder-io/components/stats.tsx",
           "type": "registry:component",
-          "target": "~/src/components/modules/builder/features-grid.tsx"
+          "target": "~/src/lib/builder-io/components/stats.tsx"
         },
         {
-          "path": "src/components/modules/builder/testimonials.tsx",
+          "path": "src/lib/builder-io/components/features-grid.tsx",
           "type": "registry:component",
-          "target": "~/src/components/modules/builder/testimonials.tsx"
+          "target": "~/src/lib/builder-io/components/features-grid.tsx"
+        },
+        {
+          "path": "src/lib/builder-io/components/testimonials.tsx",
+          "type": "registry:component",
+          "target": "~/src/lib/builder-io/components/testimonials.tsx"
         },
         {
           "path": "src/config/nextjs/with-builder.ts",
@@ -625,9 +630,9 @@
           "target": "~/src/config/nextjs/with-builder.ts"
         },
         {
-          "path": "src/styles/builder-io.css",
+          "path": "src/lib/builder-io/builder-io.css",
           "type": "registry:style",
-          "target": "~/src/styles/builder-io.css"
+          "target": "~/src/lib/builder-io/builder-io.css"
         }
       ],
       "envVars": {
