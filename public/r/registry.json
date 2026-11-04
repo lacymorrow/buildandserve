@@ -2720,6 +2720,11 @@
       ],
       "files": [
         {
+          "path": "src/app/(app)/api/download/route.ts",
+          "type": "registry:lib",
+          "target": "~/src/app/(app)/api/download/route.ts"
+        },
+        {
           "path": "src/server/services/payment-service.ts",
           "type": "registry:lib",
           "target": "~/src/server/services/payment-service.ts"
@@ -2998,6 +3003,21 @@
           "path": "src/app/(app)/(dashboard)/download/[...slug]/route.ts",
           "type": "registry:lib",
           "target": "~/src/app/(app)/(dashboard)/download/[...slug]/route.ts"
+        },
+        {
+          "path": "src/app/(app)/api/projects/route.ts",
+          "type": "registry:lib",
+          "target": "~/src/app/(app)/api/projects/route.ts"
+        },
+        {
+          "path": "src/app/(app)/api/teams/route.ts",
+          "type": "registry:lib",
+          "target": "~/src/app/(app)/api/teams/route.ts"
+        },
+        {
+          "path": "src/app/(app)/api/deployments/route.ts",
+          "type": "registry:lib",
+          "target": "~/src/app/(app)/api/deployments/route.ts"
         },
         {
           "path": "src/app/(app)/(dashboard)/_components/dashboard-tabs.tsx",
