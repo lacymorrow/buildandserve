@@ -58,6 +58,20 @@ after any docs change even if you ship the fumadocs provider.
 - Holocron is single-maintainer and pre-1.0, and this build is a required CI
   gate, so `@holocron.so/vite` is pinned to an exact version. Bump it
   deliberately.
+- **A custom-URL-scheme link fails the build.** `isExternalUrl`
+  (`@holocron.so/vite`, `src/lib/link-utils.ts`) only knows `https?:`, `mailto:`,
+  `tel:` and `javascript:`. Anything else, such as the `claude-cli://` and
+  `cursor://` deeplinks in `docs/getting-started/install-with-your-agent.mdx`, is
+  collected as an internal link, resolved to a path (`claude-cli://open` becomes
+  `/claude-cli:/open`) and reported as `no matching page found`. Write the href
+  as an MDX expression, `href={"claude-cli://open?q=..."}`, which the collector
+  skips because it only reads literal JSX attributes. A `knownPaths` entry also
+  works, but only in the mangled resolved form (`"/claude-cli:/open"`), and
+  `docs.jsonc` is generated, so prefer the expression. Unfixed upstream as of
+  0.37.1 and `main` on 2026-10-17, verified by building both arms; the fix is one
+  line, reusing the generic scheme test that package already applies to redirect
+  destinations (`sync.ts`) and in `isRelativePageHref` (`normalize-mdx.ts`):
+  `/^(?:[a-zA-Z][a-zA-Z\d+.-]*:|\/\/)/`. Not reported upstream (LAC-4099).
 - **This is a separate npm project, so the root `overrides` do not reach it.**
   It has its own `package-lock.json`, while the root `package.json` `overrides`
   block only governs the root `bun.lock`. A root-only supply-chain pass silently
