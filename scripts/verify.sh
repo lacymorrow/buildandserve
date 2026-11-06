@@ -109,6 +109,15 @@ has_script typecheck && step "typecheck" $PM typecheck
 has_script lint && step "lint" $PM lint
 has_script test && step "unit tests" $PM test
 has_script test:node && step "node tests" $PM test:node
+# The regression suite for the guard that decides whether Vercel builds a
+# commit. This arm is the only thing that runs it on a private repo, where
+# every Actions job is gated off (LAC-4925); .github/workflows/vercel-ignore-step.yml
+# covers it where minutes exist. Pure bash, no dependencies, well under a
+# second, so it is not worth a path filter here (LAC-6905).
+if [ -f scripts/test-vercel-ignore-step.sh ]; then
+  step "vercel ignore step" bash scripts/test-vercel-ignore-step.sh
+fi
+
 
 # Secret scan. .github/workflows/gitleaks.yml is gated off (LAC-4925), so this
 # and .githooks/pre-commit are the only secret scans between a branch and main.
