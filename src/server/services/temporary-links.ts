@@ -1,4 +1,4 @@
-"use server";
+import "server-only";
 
 import { addMinutes } from "date-fns";
 import { and, eq, gt, isNull } from "drizzle-orm";
