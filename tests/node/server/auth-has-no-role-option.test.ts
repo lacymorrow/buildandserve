@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -42,15 +42,19 @@ describe("auth() advertises no role option", () => {
     expect(authSource).not.toMatch(/user\?\.role/);
   });
 
-  it.each(REGISTRY_ARTIFACTS)("%s ships an auth.ts without the role option", (artifact) => {
-    const files = (
-      JSON.parse(readFileSync(artifact, "utf8")) as {
-        files?: { path?: string; content?: string }[];
-      }
-    ).files;
-    const inlined = files?.find((f) => f.path?.endsWith("src/server/auth.ts"))?.content;
-    expect(inlined, `${artifact} no longer inlines src/server/auth.ts`).toBeTruthy();
-    expect(authPropsBody(inlined ?? "")).not.toMatch(/\brole\s*\??\s*:/);
-    expect(inlined).not.toMatch(/TODO:\s*RBAC/);
-  });
+  // A fork that dropped the registry (LAC-8213) has no artifacts to check.
+  it.skipIf(!existsSync(join(ROOT, "registry.json"))).each(REGISTRY_ARTIFACTS)(
+    "%s ships an auth.ts without the role option",
+    (artifact) => {
+      const files = (
+        JSON.parse(readFileSync(artifact, "utf8")) as {
+          files?: { path?: string; content?: string }[];
+        }
+      ).files;
+      const inlined = files?.find((f) => f.path?.endsWith("src/server/auth.ts"))?.content;
+      expect(inlined, `${artifact} no longer inlines src/server/auth.ts`).toBeTruthy();
+      expect(authPropsBody(inlined ?? "")).not.toMatch(/\brole\s*\??\s*:/);
+      expect(inlined).not.toMatch(/TODO:\s*RBAC/);
+    }
+  );
 });

@@ -81,22 +81,26 @@ describe("the deleted setup action", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("left no reference behind in the shadcn registry", () => {
-    // `registry.json` and the built `public/r/*.json` artifacts inline full
-    // file text, so a deleted path can survive there and be reinstalled into
-    // a downstream project long after it is gone from src/.
-    const registryFiles = ["registry.json"].concat(
-      readdirSync(join(ROOT, "public/r"))
-        .filter((name) => name.endsWith(".json"))
-        .map((name) => `public/r/${name}`)
-    );
+  // A fork that dropped the registry (LAC-8213) has nothing to check.
+  it.skipIf(!existsSync(join(ROOT, "registry.json")))(
+    "left no reference behind in the shadcn registry",
+    () => {
+      // `registry.json` and the built `public/r/*.json` artifacts inline full
+      // file text, so a deleted path can survive there and be reinstalled into
+      // a downstream project long after it is gone from src/.
+      const registryFiles = ["registry.json"].concat(
+        readdirSync(join(ROOT, "public/r"))
+          .filter((name) => name.endsWith(".json"))
+          .map((name) => `public/r/${name}`)
+      );
 
-    const offenders = registryFiles.filter((file) => {
-      const text = readSource(file);
-      return text.includes("actions/setup") || text.includes("configureSetup");
-    });
-    expect(offenders).toEqual([]);
-  });
+      const offenders = registryFiles.filter((file) => {
+        const text = readSource(file);
+        return text.includes("actions/setup") || text.includes("configureSetup");
+      });
+      expect(offenders).toEqual([]);
+    }
+  );
 });
 
 describe("the set of modules that may grant the admin role", () => {
