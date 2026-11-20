@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 // @see https://docs.lemonsqueezy.com/api/webhooks
 // @see https://raw.githubusercontent.com/lmsqueezy/nextjs-billing/refs/heads/main/src/app/api/webhook/route.ts
@@ -604,6 +604,8 @@ async function handleSubscriptionCreated(payload: WebhookPayload): Promise<void>
         test_mode: testMode,
         custom_data: meta.custom_data,
         webhook_event: "subscription_created",
+        // Seeds the ordering guard in handleSubscriptionStatusChange.
+        updated_at: attributes.updated_at,
         urls: attributes.urls,
       }),
     })
@@ -650,16 +652,6 @@ async function handleSubscriptionStatusChange(
     cancelled: attributes.cancelled,
   });
 
-  // Same reason as the refund path: the lookup below throws when there is no
-  // matching payment row, and the status change is still worth recording.
-  await recordCustomer({
-    customerId: attributes.customer_id,
-    email: attributes.user_email,
-    product: attributes.product_name,
-    plan: attributes.variant_name,
-    status: attributes.cancelled ? "cancelled" : attributes.status,
-  });
-
   if (!db) {
     throw new Error("Database is not initialized");
   }
@@ -667,7 +659,7 @@ async function handleSubscriptionStatusChange(
   // The missing-row case is reported back out of the transaction rather than
   // thrown inside it, so the error class the POST catch switches on cannot be
   // wrapped or reclassified by the driver on the way out.
-  const found = await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx): Promise<"updated" | "missing" | "stale"> => {
     // Key on order_id, the canonical column. handleSubscriptionCreated writes
     // subscriptionOrderKey(data.id), the unique index guarantees that row is
     // the only one, and the lookup is indexed instead of a sequential scan.
@@ -683,18 +675,39 @@ async function handleSubscriptionStatusChange(
     // worse -- a prefixed row is preferred whenever one exists, so new
     // subscriptions are unambiguous immediately and need no backfill. Drop
     // the fallback once existing subscription rows have been repointed.
-    const existingPayment = await tx.query.payments.findFirst({
-      where: inArray(payments.orderId, [subscriptionOrderKey(data.id), data.id]),
-      orderBy: (table, { desc }) => [
-        desc(sql`${table.orderId} = ${subscriptionOrderKey(data.id)}`),
-      ],
-    });
+    //
+    // FOR UPDATE: the ordering guard below is read-compare-write. Under READ
+    // COMMITTED two overlapping deliveries (Lemon Squeezy fires
+    // subscription_updated and subscription_cancelled for one action, possibly
+    // in parallel) would both read the same stored updated_at, both pass, and
+    // the last writer would win. Locking the row makes the second transaction
+    // wait, then re-read the value the first one wrote.
+    const [existingPayment] = await tx
+      .select()
+      .from(payments)
+      .where(inArray(payments.orderId, [subscriptionOrderKey(data.id), data.id]))
+      .orderBy(desc(sql`${payments.orderId} = ${subscriptionOrderKey(data.id)}`))
+      .limit(1)
+      .for("update");
 
     if (!existingPayment) {
-      return false;
+      return "missing";
     }
 
     const existingMetadata = JSON.parse(existingPayment.metadata ?? "{}");
+
+    // Ordering guard. Lemon Squeezy bodies carry no delivery timestamp and the
+    // HMAC never expires, so a captured subscription_updated saying "active"
+    // replayed after a cancellation would otherwise restore entitlement. Every
+    // subscription body carries attributes.updated_at; an event older than the
+    // one already applied is dropped. Equal is let through, so a redelivery of
+    // the latest event stays idempotent. A missing timestamp on either side
+    // falls back to the old behaviour rather than rejecting a real event.
+    const incomingAt = Date.parse(attributes.updated_at ?? "");
+    const storedAt = Date.parse(existingMetadata.updated_at ?? "");
+    if (!Number.isNaN(incomingAt) && !Number.isNaN(storedAt) && incomingAt < storedAt) {
+      return "stale";
+    }
 
     // Update the metadata with new subscription status
     const updatedMetadata = {
@@ -704,6 +717,7 @@ async function handleSubscriptionStatusChange(
       renews_at: attributes.renews_at,
       ends_at: attributes.ends_at,
       webhook_event: eventName,
+      updated_at: attributes.updated_at ?? existingMetadata.updated_at,
       last_updated: new Date().toISOString(),
     };
 
@@ -719,10 +733,29 @@ async function handleSubscriptionStatusChange(
       })
       .where(eq(payments.id, existingPayment.id));
 
-    return true;
+    return "updated";
   });
 
-  if (!found) {
+  if (outcome === "stale") {
+    logger.warn("Dropped out-of-order subscription event", {
+      webhookEvent: eventName,
+      subscriptionId: data.id,
+      incomingUpdatedAt: attributes.updated_at,
+    });
+    return;
+  }
+
+  // After the lookup so a stale event cannot move the customer row, but before
+  // the not-found throw: the status change is worth recording either way.
+  await recordCustomer({
+    customerId: attributes.customer_id,
+    email: attributes.user_email,
+    product: attributes.product_name,
+    plan: attributes.variant_name,
+    status: attributes.cancelled ? "cancelled" : attributes.status,
+  });
+
+  if (outcome === "missing") {
     throw new UnresolvableWebhookState(`Subscription payment not found for ${data.id}`, {
       webhookEvent: eventName,
       subscriptionId: data.id,

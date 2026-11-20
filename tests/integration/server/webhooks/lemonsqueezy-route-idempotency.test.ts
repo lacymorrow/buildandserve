@@ -36,7 +36,7 @@ vi.mock("next/server", () => {
 });
 
 import { logger } from "@/lib/logger";
-import { payments, users } from "@/server/db/schema";
+import { customers, payments, users } from "@/server/db/schema";
 import { getTestDb, truncateAllTables } from "../../../helpers/test-db";
 
 let POST: (req: Request) => Promise<Response>;
@@ -102,6 +102,7 @@ function orderRefundedPayload(orderId: string): object {
       attributes: {
         user_email: BUYER_EMAIL,
         status: "refunded",
+        customer_id: 9999,
         refunded: true,
         refunded_at: new Date().toISOString(),
         total: 24900,
@@ -128,6 +129,27 @@ function subscriptionCreatedPayload(subscriptionId: string, who: Identity = {}):
         order_item_id: 1,
         product_id: 1,
         variant_id: 1,
+      },
+    },
+  };
+}
+
+function subscriptionUpdatedPayload(
+  subscriptionId: string,
+  status: "active" | "cancelled",
+  updatedAt: string
+): object {
+  return {
+    meta: { event_name: "subscription_updated", test_mode: true },
+    data: {
+      type: "subscriptions",
+      id: subscriptionId,
+      attributes: {
+        user_email: BUYER_EMAIL,
+        status,
+        cancelled: status === "cancelled",
+        customer_id: 9999,
+        updated_at: updatedAt,
       },
     },
   };
@@ -250,6 +272,77 @@ describe("POST /webhooks/lemonsqueezy — update events are no longer swallowed"
     const rows = await rowsForOrder(orderId);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.status).toBe("refunded");
+  });
+});
+
+describe("POST /webhooks/lemonsqueezy — refunds and status changes reach the customer row", () => {
+  const customerStatus = async () =>
+    (await getTestDb().select().from(customers).where(eq(customers.providerCustomerId, "9999")))[0]
+      ?.status;
+
+  it("a refund after a successful order lands on customers.status", async () => {
+    const orderId = "ord-refund-customer";
+
+    await POST(signedRequest(orderCreatedPayload(orderId)));
+    expect(await customerStatus()).not.toBe("refunded");
+
+    const res = await POST(signedRequest(orderRefundedPayload(orderId)));
+
+    expect(res.status).toBe(200);
+    expect(await customerStatus()).toBe("refunded");
+  });
+
+  it("drops a replayed older 'active' event after a cancellation", async () => {
+    const subscriptionId = "sub-order-guard";
+    const t = (m: number) => new Date(Date.UTC(2026, 0, 1, 0, m)).toISOString();
+
+    await POST(signedRequest(subscriptionCreatedPayload(subscriptionId)));
+    await POST(signedRequest(subscriptionUpdatedPayload(subscriptionId, "active", t(1))));
+    await POST(signedRequest(subscriptionUpdatedPayload(subscriptionId, "cancelled", t(5))));
+
+    // The attacker replays the captured t(1) body.
+    const replay = await POST(
+      signedRequest(subscriptionUpdatedPayload(subscriptionId, "active", t(1)))
+    );
+
+    expect(replay.status).toBe(200);
+    const [row] = await rowsForSubscription(subscriptionId);
+    expect(row?.status, "entitlement must not be restored").toBe("cancelled");
+    expect(await customerStatus()).toBe("cancelled");
+
+    // Redelivery of the latest event is still applied idempotently.
+    const again = await POST(
+      signedRequest(subscriptionUpdatedPayload(subscriptionId, "cancelled", t(5)))
+    );
+    expect(again.status).toBe(200);
+    expect((await rowsForSubscription(subscriptionId))[0]?.status).toBe("cancelled");
+  });
+});
+
+describe("POST /webhooks/lemonsqueezy — overlapping subscription deliveries", () => {
+  it("a newer cancel and an older 'active' landing together always end cancelled", async () => {
+    const t = (m: number) => new Date(Date.UTC(2026, 0, 1, 0, m)).toISOString();
+    // Many pairs so a lost race (both read the same stored value, last writer
+    // wins) shows up reliably instead of once in a blue moon.
+    const ids = Array.from({ length: 12 }, (_, i) => `sub-race-${i}`);
+
+    for (const id of ids) {
+      await POST(signedRequest(subscriptionCreatedPayload(id)));
+      await POST(signedRequest(subscriptionUpdatedPayload(id, "active", t(1))));
+    }
+
+    const responses = await Promise.all(
+      ids.flatMap((id) => [
+        POST(signedRequest(subscriptionUpdatedPayload(id, "cancelled", t(5)))),
+        POST(signedRequest(subscriptionUpdatedPayload(id, "active", t(3)))),
+      ])
+    );
+    for (const res of responses) expect(res.status).toBe(200);
+
+    for (const id of ids) {
+      const [row] = await rowsForSubscription(id);
+      expect(row?.status, `${id} must not be restored to active`).toBe("cancelled");
+    }
   });
 });
 
