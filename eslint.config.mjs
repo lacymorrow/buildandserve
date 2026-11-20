@@ -19,6 +19,7 @@ const eslintConfig = [
 			".next/**",
 			".vercel/**",
 			".claude/**",
+			".paperclip-repositories/**",
 			"public/**",
 			// tsconfig excludes (demo) examples; ESLint needs to match or it
 			// can't find them in any TS project for type-aware linting.

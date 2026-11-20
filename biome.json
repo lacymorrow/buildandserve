@@ -11,6 +11,7 @@
       "!**/.next",
       "!**/.vercel",
       "!**/.claude",
+      "!**/.paperclip-repositories",
       "!**/dist",
       "!**/public/workers",
       "!**/public/**/*.js",

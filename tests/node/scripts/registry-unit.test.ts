@@ -110,8 +110,9 @@ describe("registry unit list", () => {
   });
 });
 
-// Each case shells out to git a dozen times; the 5s default flakes on a loaded machine.
-describe("mergeUpstream", { timeout: 30_000 }, () => {
+// Each case shells out to git a dozen times: ~10s idle, 60s+ under load. The 5s default flakes.
+// biome-ignore lint/correctness/usePlaywrightValidDescribeCallback: Vitest describe(name, options, fn), not Playwright
+describe("mergeUpstream", { timeout: 120_000 }, () => {
   it("a fork that deleted the unit stays deleted across a sync", () => {
     const { fork } = setup();
     git(fork, "rm", "-rq", "--", ...REGISTRY_UNIT_PATHS);
