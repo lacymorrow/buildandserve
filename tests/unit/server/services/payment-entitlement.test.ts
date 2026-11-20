@@ -184,3 +184,60 @@ describe("hasUserPurchasedProduct is status-aware (LAC-4805)", () => {
     ).resolves.toBe(false);
   });
 });
+
+describe("subscription invoice rows never grant entitlement (LAC-8761)", () => {
+  // Shape written by handleSubscriptionPayment in the Lemon Squeezy webhook:
+  // one `completed` row per invoice, keyed `<sub>-<invoice>`, with no
+  // variant_id or product_id. The subscription row (`sub-<id>`) is the only
+  // one that carries them, and cancel/expire flips that row. If an invoice row
+  // ever gained a trusted id, a cancelled subscriber would keep access through
+  // old invoices, so this pins the current shape.
+  const invoiceRow: FakeRow = {
+    userId: USER,
+    orderId: "9001-5001",
+    status: "completed",
+    metadata: JSON.stringify({
+      productName: "Subscription Payment",
+      product_name: "Subscription Payment",
+      subscription_id: 9001,
+      invoice_id: "5001",
+      webhook_event: "subscription_payment_success",
+    }),
+  };
+
+  it("does not grant a variant from a completed invoice row", async () => {
+    rows = [invoiceRow];
+    // Probe values the row actually carries. A variant the row never mentions
+    // (e.g. PREMIUM_VARIANT) would stay false even if the invoice keys were
+    // trusted, so it could not catch the regression this test is named for.
+    for (const variantId of ["9001", "5001", "Subscription Payment"]) {
+      await expect(
+        PaymentService.hasUserPurchasedVariant({ userId: USER, variantId })
+      ).resolves.toBe(false);
+    }
+    await expect(
+      PaymentService.hasUserPurchasedVariant({ userId: USER, variantId: PREMIUM_VARIANT })
+    ).resolves.toBe(false);
+  });
+
+  it("does not grant a product from a completed invoice row, even by subscription id", async () => {
+    rows = [invoiceRow];
+    await expect(
+      PaymentService.hasUserPurchasedProduct({ userId: USER, productId: "9001" })
+    ).resolves.toBe(false);
+    await expect(
+      PaymentService.hasUserPurchasedProduct({ userId: USER, productId: "Subscription Payment" })
+    ).resolves.toBe(false);
+  });
+
+  it("grants only via the cancelled-aware subscription row", async () => {
+    const subVariant = JSON.stringify({ variant_id: 411883 });
+    rows = [
+      invoiceRow,
+      { userId: USER, orderId: "sub-9001", status: "cancelled", metadata: subVariant },
+    ];
+    await expect(
+      PaymentService.hasUserPurchasedVariant({ userId: USER, variantId: PREMIUM_VARIANT })
+    ).resolves.toBe(false);
+  });
+});
