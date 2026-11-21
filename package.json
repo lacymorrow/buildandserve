@@ -34,6 +34,7 @@
     "db:sync": "dotenv -e .env -- tsx scripts/db-sync.ts",
     "db:seed": "dotenv -e .env -- tsx scripts/db-seed.ts",
     "db:backfill-order-ids": "dotenv -e .env -- tsx scripts/backfill-payment-order-ids.ts",
+    "db:backfill-subscription-updated-at": "dotenv -e .env -- tsx scripts/backfill-subscription-updated-at.ts",
     "deps:check": "ncu",
     "deps:update": "ncu -u",
     "check:metadata": "bunx check-site-meta 3000",
