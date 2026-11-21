@@ -25,7 +25,11 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { siteConfig } from "@/config/site-config";
 import { logger } from "@/lib/logger";
-import { paymentMetadataGrantsEntitlement } from "@/lib/payments/test-mode";
+import {
+  PAID_PAYMENT_STATUSES,
+  parsePaymentMetadata,
+  rowGrantsEntitlement,
+} from "@/lib/payments/entitlement";
 import { safeDbExecute } from "@/server/db";
 import { type Customer, customers, type Payment, payments, users } from "@/server/db/schema";
 import {
@@ -104,31 +108,6 @@ export interface ImportStats {
 type ImportProvider = "lemonsqueezy" | "polar" | "all";
 
 /**
- * Payment statuses that grant entitlement.
- *
- * This is an allowlist on purpose. A status no code here recognises must not
- * hand out access, so new or misspelled values fail closed. `completed` is
- * what the verified webhook and the provider imports write, `paid` is what
- * historical rows carry, and `active` is what the Stripe provider writes for a
- * live subscription. `refunded`, `cancelled`, `pending`, `expired`, `unpaid`
- * and `past_due` are absent deliberately -- a refunded order used to keep
- * granting access forever because nothing on the read path looked at status.
- */
-const PAID_PAYMENT_STATUSES: readonly string[] = ["completed", "paid", "active"];
-
-/**
- * True when this payment status grants access.
- *
- * Applied per row on top of the `inArray(payments.status, ...)` filter the
- * queries below already use. The redundancy is deliberate: this is the gate
- * between a free account and paid content, so it does not rest on one `where`
- * clause surviving every future edit to these queries. It is also the only
- * layer that can be tested without a real Postgres.
- */
-const grantsEntitlement = (status: string | null | undefined): boolean =>
-  PAID_PAYMENT_STATUSES.includes(status ?? "");
-
-/**
  * Metadata keys that may carry a trusted variant id.
  *
  * Only the keys that a verified write path populates. Never match an id
@@ -171,34 +150,6 @@ const metadataIdMatches = (
     return false;
   });
 };
-
-const parsePaymentMetadata = (raw: unknown): Record<string, unknown> => {
-  if (typeof raw !== "string" || raw.length === 0) {
-    return {};
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed !== null && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-};
-
-/**
- * True when a `payments` row may grant access: right status, and not a
- * test-mode order on a production deployment.
- *
- * Both halves live here so a read path cannot pick up one guard and miss the
- * other. Callers parse metadata anyway to match product and order ids, so
- * passing the parsed object costs nothing.
- *
- * @see `@/lib/payments/test-mode` for why test-mode rows are recorded and then
- * excluded rather than rejected at the webhook (LAC-4890)
- */
-const rowGrantsEntitlement = (
-  status: string | null | undefined,
-  metadata: Record<string, unknown>
-): boolean => grantsEntitlement(status) && paymentMetadataGrantsEntitlement(metadata);
 
 /**
  * One payment event, reduced to the fields the `customers` row cares about.
@@ -885,6 +836,59 @@ const PaymentService = {
       });
       return null;
     }
+  },
+
+  /**
+   * Moves every Stripe row that belongs to one subscription to `status`.
+   *
+   * A subscription can own several rows: the one keyed on the subscription id
+   * (`customer.subscription.*`) and the checkout-session row, which carries the
+   * id as `metadata.subscriptionId`. Rows are matched in code, not SQL, because
+   * `metadata` is a text column that may hold anything. Scoped to `userId` and
+   * `processor = "stripe"` so one subscription id can never touch another
+   * user's or another processor's row.
+   *
+   * @returns the number of rows whose status actually changed
+   */
+  async setStripeSubscriptionStatus(
+    userId: string,
+    subscriptionId: string,
+    status: string
+  ): Promise<number> {
+    return safeDbExecute(async (db) => {
+      const rows = await db
+        .select({
+          id: payments.id,
+          orderId: payments.orderId,
+          status: payments.status,
+          metadata: payments.metadata,
+        })
+        .from(payments)
+        .where(and(eq(payments.userId, userId), eq(payments.processor, "stripe")));
+
+      const ids = rows
+        .filter(
+          (row) =>
+            row.status !== status &&
+            (row.orderId === subscriptionId ||
+              parsePaymentMetadata(row.metadata).subscriptionId === subscriptionId)
+        )
+        .map((row) => row.id);
+
+      if (ids.length === 0) return 0;
+
+      await db
+        .update(payments)
+        .set({ status, updatedAt: new Date() })
+        .where(inArray(payments.id, ids));
+
+      logger.info("Stripe subscription payment status updated", {
+        subscriptionId,
+        status,
+        rows: ids.length,
+      });
+      return ids.length;
+    }, 0);
   },
 
   /**

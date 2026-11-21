@@ -1,7 +1,8 @@
 import { Polar } from "@polar-sh/sdk";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { env } from "@/env";
 import { logger } from "@/lib/logger";
+import { parsePaymentMetadata, rowGrantsEntitlement } from "@/lib/payments/entitlement";
 import { db } from "@/server/db";
 import { payments, users } from "@/server/db/schema";
 
@@ -393,18 +394,20 @@ export const getPolarPaymentStatus = async (userId: string): Promise<boolean> =>
     }
 
     // First check the database for existing payment records
-    const payment = await db?.query.payments.findFirst({
-      where: eq(payments.userId, userId),
-      // Only look for Polar payments
+    const polarPayments = await db?.query.payments.findMany({
+      where: and(eq(payments.userId, userId), eq(payments.processor, "polar")),
       columns: {
         id: true,
-        processor: true,
         status: true,
+        metadata: true,
       },
     });
 
-    // If we have a payment record with Polar as the processor, return true
-    if (payment?.processor === "polar" && payment.status === "completed") {
+    if (
+      polarPayments?.some((payment) =>
+        rowGrantsEntitlement(payment.status, parsePaymentMetadata(payment.metadata))
+      )
+    ) {
       return true;
     }
 
