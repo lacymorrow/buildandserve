@@ -112,7 +112,11 @@ function orderRefundedPayload(orderId: string): object {
   };
 }
 
-function subscriptionCreatedPayload(subscriptionId: string, who: Identity = {}): object {
+function subscriptionCreatedPayload(
+  subscriptionId: string,
+  who: Identity = {},
+  updatedAt?: string
+): object {
   return {
     meta: { event_name: "subscription_created", test_mode: true },
     data: {
@@ -129,6 +133,8 @@ function subscriptionCreatedPayload(subscriptionId: string, who: Identity = {}):
         order_item_id: 1,
         product_id: 1,
         variant_id: 1,
+        // undefined is dropped by JSON.stringify: the field is simply absent.
+        updated_at: updatedAt,
       },
     },
   };
@@ -137,7 +143,7 @@ function subscriptionCreatedPayload(subscriptionId: string, who: Identity = {}):
 function subscriptionUpdatedPayload(
   subscriptionId: string,
   status: "active" | "cancelled",
-  updatedAt: string
+  updatedAt: string | undefined
 ): object {
   return {
     meta: { event_name: "subscription_updated", test_mode: true },
@@ -184,6 +190,12 @@ async function rowsForSubscription(subscriptionId: string) {
   return await rowsForOrder(subKey(subscriptionId));
 }
 
+// Count "Dropped out-of-order subscription event" warnings from the ordering guard.
+const dropWarnings = (spy: { mock: { calls: unknown[][] } }) =>
+  spy.mock.calls.filter(
+    (call) => typeof call[0] === "string" && call[0].includes("Dropped out-of-order")
+  ).length;
+
 beforeEach(async () => {
   // Seed the buyer so every POST below takes the "found existing user"
   // branch of findOrCreateUser. That keeps these tests on their actual
@@ -194,6 +206,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // A failed assertion must not leave a logger spy behind for the next test.
+  vi.restoreAllMocks();
   await truncateAllTables();
 });
 
@@ -310,12 +324,86 @@ describe("POST /webhooks/lemonsqueezy — refunds and status changes reach the c
     expect(row?.status, "entitlement must not be restored").toBe("cancelled");
     expect(await customerStatus()).toBe("cancelled");
 
-    // Redelivery of the latest event is still applied idempotently.
+    // Redelivery of the latest event is still applied idempotently. Status is
+    // cancelled whether it is applied or dropped, so assert on what only the
+    // apply path does: it rewrites metadata.last_updated and logs no drop.
+    const lastUpdatedBefore = JSON.parse(
+      (await rowsForSubscription(subscriptionId))[0]?.metadata ?? "{}"
+    ).last_updated;
+    const warnSpy = vi.spyOn(logger, "warn");
+    await new Promise((resolve) => setTimeout(resolve, 5));
     const again = await POST(
       signedRequest(subscriptionUpdatedPayload(subscriptionId, "cancelled", t(5)))
     );
     expect(again.status).toBe(200);
+    const [after] = await rowsForSubscription(subscriptionId);
+    expect(after?.status).toBe("cancelled");
+    expect(JSON.parse(after?.metadata ?? "{}").last_updated).not.toBe(lastUpdatedBefore);
+    expect(dropWarnings(warnSpy)).toBe(0);
+    warnSpy.mockRestore();
+  });
+
+  it("drops an older event when the only stored timestamp is the one seeded at creation", async () => {
+    const subscriptionId = "sub-seed-guard";
+    const t = (m: number) => new Date(Date.UTC(2026, 0, 1, 0, m)).toISOString();
+    const warnSpy = vi.spyOn(logger, "warn");
+
+    await POST(signedRequest(subscriptionCreatedPayload(subscriptionId, {}, t(5))));
+    // No subscription_updated has landed yet, so created is the only source.
+    const res = await POST(
+      signedRequest(subscriptionUpdatedPayload(subscriptionId, "cancelled", t(1)))
+    );
+
+    expect(res.status).toBe(200);
+    expect((await rowsForSubscription(subscriptionId))[0]?.status).toBe("completed");
+    expect(dropWarnings(warnSpy)).toBe(1);
+    warnSpy.mockRestore();
+  });
+
+  it("applies an event when the stored timestamp is missing", async () => {
+    const subscriptionId = "sub-no-stored-ts";
+    const t = (m: number) => new Date(Date.UTC(2026, 0, 1, 0, m)).toISOString();
+    const warnSpy = vi.spyOn(logger, "warn");
+
+    await POST(signedRequest(subscriptionCreatedPayload(subscriptionId)));
+    const res = await POST(
+      signedRequest(subscriptionUpdatedPayload(subscriptionId, "cancelled", t(1)))
+    );
+
+    expect(res.status).toBe(200);
     expect((await rowsForSubscription(subscriptionId))[0]?.status).toBe("cancelled");
+    expect(dropWarnings(warnSpy)).toBe(0);
+    warnSpy.mockRestore();
+  });
+
+  it("applies an event when the stored timestamp is unparseable", async () => {
+    const subscriptionId = "sub-bad-stored-ts";
+    const t = (m: number) => new Date(Date.UTC(2026, 0, 1, 0, m)).toISOString();
+
+    await POST(signedRequest(subscriptionCreatedPayload(subscriptionId, {}, "not-a-date")));
+    const res = await POST(
+      signedRequest(subscriptionUpdatedPayload(subscriptionId, "cancelled", t(1)))
+    );
+
+    expect(res.status).toBe(200);
+    expect((await rowsForSubscription(subscriptionId))[0]?.status).toBe("cancelled");
+  });
+
+  it("applies an event whose own timestamp is missing or unparseable", async () => {
+    const t = (m: number) => new Date(Date.UTC(2026, 0, 1, 0, m)).toISOString();
+    const warnSpy = vi.spyOn(logger, "warn");
+
+    for (const [id, incoming] of [
+      ["sub-no-incoming-ts", undefined],
+      ["sub-bad-incoming-ts", "not-a-date"],
+    ] as const) {
+      await POST(signedRequest(subscriptionCreatedPayload(id, {}, t(5))));
+      const res = await POST(signedRequest(subscriptionUpdatedPayload(id, "cancelled", incoming)));
+      expect(res.status).toBe(200);
+      expect((await rowsForSubscription(id))[0]?.status, id).toBe("cancelled");
+    }
+    expect(dropWarnings(warnSpy)).toBe(0);
+    warnSpy.mockRestore();
   });
 });
 
