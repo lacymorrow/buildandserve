@@ -28,22 +28,61 @@ interface DownloadMetadata {
 }
 
 /**
+ * GitHub answers a rejected credential with 401 instead of falling back to
+ * anonymous access, so attaching a dead token makes a repository unreachable
+ * that would have answered fine with no header at all:
+ *
+ *     curl -H 'Authorization: Bearer ghp_<revoked>' .../repos/<public>  -> 401
+ *     curl                                          .../repos/<public>  -> 200
+ *
+ * Only 401 qualifies for the anonymous retry. GitHub also uses 403 for rate
+ * limiting, and the anonymous limit (60/hr) is far below the authenticated one
+ * (5000/hr), so dropping the credential on a 403 makes that case worse. LAC-5206.
+ */
+const CREDENTIAL_REJECTED_STATUS = 401;
+
+/**
+ * Request headers for the GitHub API, with the credential attached unless this
+ * is the anonymous retry of a request GitHub already rejected.
+ */
+function buildRequestHeaders(anonymous: boolean): Record<string, string> {
+  const headers: Record<string, string> = {
+    "User-Agent": "Shipkit-Downloader",
+    Accept: "application/vnd.github.v3+json",
+  };
+  if (!anonymous && env?.GITHUB_ACCESS_TOKEN) {
+    headers.Authorization = `Bearer ${env.GITHUB_ACCESS_TOKEN}`;
+  }
+  return headers;
+}
+
+/**
+ * Log that the configured credential was rejected.
+ *
+ * Names the environment variable only, never the credential: `logger` has no
+ * level filter and copies its metadata into OpenTelemetry span attributes.
+ */
+function logCredentialRejected(url: string) {
+  logger.warn("GITHUB_ACCESS_TOKEN was rejected by GitHub; retrying anonymously", {
+    url,
+    reason: "credential_rejected",
+  });
+}
+
+/**
  * Make an authenticated GitHub API request with redirect following
  */
-async function makeGitHubRequest(url: string): Promise<{
+async function makeGitHubRequest(
+  url: string,
+  { anonymous = false }: { anonymous?: boolean } = {}
+): Promise<{
   statusCode: number;
   headers: Record<string, string | string[] | undefined>;
   data: any;
 }> {
   return new Promise((resolve, reject) => {
     const makeRequest = (requestUrl: string) => {
-      const headers: Record<string, string> = {
-        "User-Agent": "Shipkit-Downloader",
-        Accept: "application/vnd.github.v3+json",
-      };
-      if (env?.GITHUB_ACCESS_TOKEN) {
-        headers.Authorization = `Bearer ${env.GITHUB_ACCESS_TOKEN}`;
-      }
+      const headers = buildRequestHeaders(anonymous);
 
       https
         .get(requestUrl, { headers }, (response) => {
@@ -86,6 +125,28 @@ async function makeGitHubRequest(url: string): Promise<{
 }
 
 /**
+ * Make a GitHub API request, retrying once without the credential if GitHub
+ * rejects it, so a dead token cannot take down a repository that needs no
+ * credential at all.
+ *
+ * `credentialRejected` reports that the first attempt was rejected, which stays
+ * the cause worth naming even when the anonymous retry fails too.
+ */
+async function requestGitHubWithAnonymousFallback(
+  url: string
+): Promise<Awaited<ReturnType<typeof makeGitHubRequest>> & { credentialRejected: boolean }> {
+  const authenticated = await makeGitHubRequest(url);
+
+  if (authenticated.statusCode !== CREDENTIAL_REJECTED_STATUS || !env?.GITHUB_ACCESS_TOKEN) {
+    return { ...authenticated, credentialRejected: false };
+  }
+
+  logCredentialRejected(url);
+  const anonymous = await makeGitHubRequest(url, { anonymous: true });
+  return { ...anonymous, credentialRejected: true };
+}
+
+/**
  * Verify GitHub token has required permissions for private repository access
  */
 async function verifyTokenPermissions(): Promise<{
@@ -95,7 +156,8 @@ async function verifyTokenPermissions(): Promise<{
 }> {
   try {
     const apiUrl = `https://api.github.com/repos/${siteConfig.deliveryRepo.owner}/${siteConfig.deliveryRepo.name}`;
-    const { statusCode, headers, data } = await makeGitHubRequest(apiUrl);
+    const { statusCode, headers, data, credentialRejected } =
+      await requestGitHubWithAnonymousFallback(apiUrl);
 
     // Check OAuth scopes
     const scopes = headers["x-oauth-scopes"]?.toString().split(", ");
@@ -112,12 +174,20 @@ async function verifyTokenPermissions(): Promise<{
       statusCode,
       headers,
       data,
+      credentialRejected,
     });
 
+    const message = data?.message ?? "Unknown error";
+
+    // A private repository answers 404 to an anonymous caller. Reporting that
+    // status on its own would read as "repository missing" and hide the dead
+    // credential that is the actual cause, so name both.
     return {
       isValid: false,
       scopes,
-      error: data?.message ?? "Unknown error",
+      error: credentialRejected
+        ? `GITHUB_ACCESS_TOKEN was rejected (401 Bad credentials) and the repository is not readable anonymously (${statusCode} ${message}). Rotate the token.`
+        : message,
     };
   } catch (error) {
     logger.error("GitHub repository accessibility request failed", { error });
@@ -179,14 +249,8 @@ async function writeMetadata(metadata: DownloadMetadata) {
  */
 async function downloadFile(url: string, filePath: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const makeRequest = (requestUrl: string) => {
-      const headers: Record<string, string> = {
-        "User-Agent": "Shipkit-Downloader",
-        Accept: "application/vnd.github.v3+json",
-      };
-      if (env?.GITHUB_ACCESS_TOKEN) {
-        headers.Authorization = `Bearer ${env.GITHUB_ACCESS_TOKEN}`;
-      }
+    const makeRequest = (requestUrl: string, anonymous = false) => {
+      const headers = buildRequestHeaders(anonymous);
 
       https
         .get(requestUrl, { headers }, (response) => {
@@ -200,7 +264,22 @@ async function downloadFile(url: string, filePath: string): Promise<void> {
               reject(new Error("Redirect location not found"));
               return;
             }
-            makeRequest(redirectUrl);
+            // Carry the flag across the redirect, or a rejected credential
+            // would be re-attached after every hop and retried forever.
+            makeRequest(redirectUrl, anonymous);
+            return;
+          }
+
+          // A dead token should not cost us an archive that needs no
+          // credential, so try once more without it. LAC-5206.
+          if (
+            response.statusCode === CREDENTIAL_REJECTED_STATUS &&
+            !anonymous &&
+            env?.GITHUB_ACCESS_TOKEN
+          ) {
+            response.resume(); // Drain the abandoned body so the socket is freed.
+            logCredentialRejected(requestUrl);
+            makeRequest(requestUrl, true);
             return;
           }
 
@@ -225,7 +304,13 @@ async function downloadFile(url: string, filePath: string): Promise<void> {
                 });
               }
               reject(
-                new Error(`Failed to download: ${response.statusCode} - ${response.statusMessage}`)
+                new Error(
+                  `Failed to download: ${response.statusCode} - ${response.statusMessage}${
+                    anonymous
+                      ? " (retried anonymously after GITHUB_ACCESS_TOKEN was rejected; rotate the token)"
+                      : ""
+                  }`
+                )
               );
             });
             return;

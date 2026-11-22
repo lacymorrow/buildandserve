@@ -126,15 +126,18 @@ describe("stripe webhook subscription lifecycle", () => {
     expect(setStatus).not.toHaveBeenCalled();
   });
 
-  it.each(["unpaid", "incomplete_expired", "paused"])("a %s subscription revokes", async (status) => {
-    await send({
-      id: "evt_6",
-      type: "customer.subscription.updated",
-      created: 100,
-      data: { object: subscription(status) },
-    });
-    expect(setStatus).toHaveBeenCalledWith("user-1", "sub_1", status);
-  });
+  it.each(["unpaid", "incomplete_expired", "paused"])(
+    "a %s subscription revokes",
+    async (status) => {
+      await send({
+        id: "evt_6",
+        type: "customer.subscription.updated",
+        created: 100,
+        data: { object: subscription(status) },
+      });
+      expect(setStatus).toHaveBeenCalledWith("user-1", "sub_1", status);
+    }
+  );
 
   it("an active subscription never revokes", async () => {
     await send({
