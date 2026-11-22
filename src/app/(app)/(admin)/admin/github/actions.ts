@@ -8,6 +8,7 @@ import {
   grantGitHubAccess,
   isGitHubCredentialRejected,
   pendingCollaboratorEmail,
+  type RevokeOutcome,
   revokeGitHubAccess,
 } from "@/server/services/github/github-service";
 
@@ -37,13 +38,46 @@ const callerIsAdmin = async () => {
 
 const unauthorized = { success: false, error: "Unauthorized: Admin access required" } as const;
 
+/**
+ * Why a revoke removed nobody, in words an operator can act on.
+ *
+ * Every one of these used to surface as "Access Revoked" (LAC-5302): the action
+ * ignored the service's return value and answered `{ success: true }` whatever
+ * happened, including the owner-skip branch that leaves a collaborator in place.
+ */
+const skipMessage = (outcome: Extract<RevokeOutcome, { status: "skipped" }>) => {
+  switch (outcome.reason) {
+    case "service_disabled":
+      return "The GitHub integration is disabled, so nothing was removed. Set GITHUB_ACCESS_TOKEN and try again.";
+    case "no_github_identity":
+      return "This user has no GitHub username on record, so there was nothing to remove.";
+    case "delivery_repo_owner":
+      return `${outcome.githubUsername} owns the delivery repository. GitHub cannot remove a repo's own owner, so no collaborator access was removed. The stored GitHub link was cleared.`;
+  }
+};
+
 export async function revokeGitHubAccessAction(userId: string) {
   if (!(await callerIsAdmin())) {
     return unauthorized;
   }
 
   try {
-    await revokeGitHubAccess(userId);
+    const outcome = await revokeGitHubAccess(userId);
+
+    if (outcome.status === "skipped") {
+      return { success: false, error: skipMessage(outcome) };
+    }
+
+    // GitHub answered 404 and there was no invitation to cancel: the account
+    // held nothing to take away. Reported as a warning rather than a removal,
+    // so "revoked" never covers for a no-op.
+    if (!outcome.removedCollaborator && !outcome.canceledInvitation) {
+      return {
+        success: true,
+        warning: `${outcome.githubUsername} was not a collaborator and had no pending invitation, so nothing was removed. The stored GitHub link was cleared.`,
+      };
+    }
+
     return { success: true };
   } catch (error) {
     console.error("Failed to revoke GitHub access:", error);

@@ -64,14 +64,24 @@ describe("GitHub Service when disabled", () => {
   });
 
   describe("revokeGitHubAccess", () => {
-    test("should return false when service is disabled", async () => {
+    // A disabled integration removes nobody, and now says so rather than
+    // answering with a bare boolean a caller has to interpret (LAC-5302).
+    test("reports a skip when the service is disabled", async () => {
       const result = await revokeGitHubAccess(userId);
-      expect(result).toBe(false);
+      expect(result).toEqual({
+        status: "skipped",
+        reason: "service_disabled",
+        githubUsername: null,
+      });
     });
 
-    test("should return false for non-existent user when disabled", async () => {
+    test("reports a skip for a non-existent user when disabled", async () => {
       const result = await revokeGitHubAccess("nonexistent-id");
-      expect(result).toBe(false);
+      expect(result).toEqual({
+        status: "skipped",
+        reason: "service_disabled",
+        githubUsername: null,
+      });
     });
   });
 });

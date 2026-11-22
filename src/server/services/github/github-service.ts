@@ -1,11 +1,11 @@
 import { Octokit } from "@octokit/rest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { cache } from "react";
 import { siteConfig } from "@/config/site-config";
 import { env } from "@/env";
 import { logger } from "@/lib/logger";
 import { db } from "@/server/db";
-import { users } from "@/server/db/schema";
+import { accounts, users } from "@/server/db/schema";
 import { authorizeRepoGrant, type GrantAuthority } from "@/server/services/github/grant-authority";
 
 /**
@@ -345,12 +345,91 @@ export async function getRepoAccessStatus(githubUsername: string): Promise<RepoA
 }
 
 /**
+ * What a revoke actually did.
+ *
+ * `revokeGitHubAccess` used to answer `true`, `false` or `undefined`, and the
+ * one branch that removed nobody answered `true`. No caller could tell a real
+ * removal from a no-op, so the admin UI toasted "revoked successfully" either
+ * way (LAC-5302). Every exit now names itself, and `skipped` always means
+ * nobody lost access on GitHub.
+ */
+export type RevokeOutcome =
+  | {
+      status: "revoked";
+      /** The login the removal was aimed at. */
+      githubUsername: string;
+      /** GitHub confirmed a collaborator was removed (204, not 404). */
+      removedCollaborator: boolean;
+      /** A pending invitation was found and cancelled. */
+      canceledInvitation: boolean;
+    }
+  | {
+      status: "skipped";
+      reason: "service_disabled" | "no_github_identity" | "delivery_repo_owner";
+      githubUsername: string | null;
+    };
+
+/** The GitHub identity the server can prove, as opposed to the one it stores. */
+interface VerifiedGitHubIdentity {
+  /** A GitHub OAuth account is linked to this user row. */
+  linked: boolean;
+  /** The login GitHub reports for that account right now, or null if unknown. */
+  login: string | null;
+}
+
+/**
+ * Resolves the GitHub login this user has actually proven control of.
+ *
+ * It reads the linked `accounts` row, whose `providerAccountId` is GitHub's own
+ * immutable numeric id for the account and is written only by the OAuth sign-in
+ * callback, then asks GitHub which login that id currently has. It never reads
+ * `users.githubUsername`, which is a mutable display column and not an identity.
+ *
+ * `linked: false` means there is no OAuth account on the row at all, which is
+ * what an admin-invited stub user from `/admin/github` looks like.
+ * `linked: true, login: null` means we could not ask GitHub. Callers must read
+ * that as "unknown", never as a match or a non-match (LAC-5302).
+ */
+async function getVerifiedGitHubIdentity(userId: string): Promise<VerifiedGitHubIdentity> {
+  const account = await db?.query.accounts.findFirst({
+    where: and(eq(accounts.userId, userId), eq(accounts.provider, "github")),
+    columns: { providerAccountId: true },
+  });
+
+  if (!account?.providerAccountId) {
+    return { linked: false, login: null };
+  }
+
+  const accountId = Number(account.providerAccountId);
+  if (!Number.isInteger(accountId) || accountId <= 0) {
+    logger.warn("Linked GitHub account id is not a number; cannot verify the login", {
+      userId,
+      providerAccountId: account.providerAccountId,
+    });
+    return { linked: true, login: null };
+  }
+
+  try {
+    const response = await octokit?.rest.users.getById({ account_id: accountId });
+    return { linked: true, login: response?.data?.login ?? null };
+  } catch (error) {
+    logger.warn("Could not resolve the verified GitHub login for a user", {
+      userId,
+      accountId,
+      credentialRejected: isGitHubCredentialRejected(error),
+      errorMessage: error instanceof Error ? error.message : "Unknown error",
+    });
+    return { linked: true, login: null };
+  }
+}
+
+/**
  * Revokes GitHub access for a user, with safeguards to prevent dangerous operations
  */
-export async function revokeGitHubAccess(userId: string) {
+export async function revokeGitHubAccess(userId: string): Promise<RevokeOutcome> {
   if (!isGitHubServiceEnabled()) {
     logger.warn("GitHub Service disabled, skipping revokeGitHubAccess.");
-    return false; // Indicate failure/disabled
+    return { status: "skipped", reason: "service_disabled", githubUsername: null };
   }
   try {
     // Get user details including their GitHub token and username
@@ -365,25 +444,52 @@ export async function revokeGitHubAccess(userId: string) {
 
     if (!user?.githubUsername) {
       logger.warn("No GitHub username found for user - cannot revoke repo access", { userId });
-      return false; // Indicate no action taken (username not found)
+      return { status: "skipped", reason: "no_github_identity", githubUsername: null };
     }
 
-    // The delivery repo's owner cannot be removed from it: GitHub rejects
-    // removeCollaborator for the owner, and succeeding would be worse than
-    // failing. So clear the stored username and stop, without calling GitHub.
-    //
-    // This branch was unreachable until LAC-5299. It used to compare against the
-    // org `shipkit-io`, which no user account can equal. It now compares against
-    // `lacymorrow`, a real account, and that is the point of it.
-    //
-    // NOT SAFE AS WRITTEN, see LAC-5302. `users.githubUsername` is user-writable
-    // (`updateProfile` in `src/server/actions/settings.ts` accepts it unvalidated),
-    // so any user can set it to the owner's login and take this branch: their real
-    // collaborator access is never removed and the revoke still reports success.
-    // The root cause is that revoke trusts this column for identity at all. Do not
-    // read this comment as a clean bill of health for the branch.
-    if (siteConfig.deliveryRepo.owner === user.githubUsername) {
-      // Update user record
+    const ownerLogin = siteConfig.deliveryRepo.owner.toLowerCase();
+    const storedLogin = user.githubUsername.toLowerCase();
+
+    /*
+     * Who the owner-skip applies to is decided on the verified identity, never
+     * on the stored column (LAC-5302). The skip itself is correct -- GitHub
+     * rejects `removeCollaborator` for a repo's own owner -- but it is also the
+     * one branch that leaves a collaborator in place, so what selects it has to
+     * be something the row's own user cannot write. This is the revoke-side
+     * mirror of LAC-5745, which took the same column out of every grant path.
+     *
+     * With no linked OAuth account the row is an admin-created stub, and its
+     * username was written by `addCollaboratorAction` under `isAdmin()`, so the
+     * column is the only handle there is and it carries admin authority.
+     *
+     * A linked account we could not resolve is "unknown", so it does NOT select
+     * the skip: the removal is attempted instead. Failing towards revocation is
+     * the safe direction, and a refusal from GitHub is visible to the caller
+     * where a silent skip was not.
+     */
+    const identity = await getVerifiedGitHubIdentity(userId);
+    const isDeliveryOwner = identity.login
+      ? identity.login.toLowerCase() === ownerLogin
+      : !identity.linked && storedLogin === ownerLogin;
+
+    if (identity.linked && !identity.login && storedLogin === ownerLogin) {
+      logger.warn(
+        "Stored username is the delivery repo owner but the linked GitHub account could not be verified; attempting the removal rather than skipping it",
+        { userId, githubUsername: user.githubUsername }
+      );
+    }
+
+    if (isDeliveryOwner) {
+      // Loud on purpose. Nobody lost repository access here, and the only thing
+      // worse than a revoke that cannot run is one that reports success anyway.
+      logger.warn("Revoke removed nobody: the target is the delivery repo's own owner", {
+        userId,
+        githubUsername: user.githubUsername,
+        owner: siteConfig.deliveryRepo.owner,
+        reason: "delivery_repo_owner",
+      });
+      // The link is still cleared: for the real owner this call is a disconnect,
+      // and the repo access it would otherwise describe comes from ownership.
       await db
         ?.update(users)
         .set({
@@ -391,11 +497,21 @@ export async function revokeGitHubAccess(userId: string) {
           updatedAt: new Date(),
         })
         .where(eq(users.id, userId));
-      return true;
+      return {
+        status: "skipped",
+        reason: "delivery_repo_owner",
+        githubUsername: user.githubUsername,
+      };
     }
 
+    /*
+     * Aim the removal at the verified login when there is one. It is also the
+     * current login after a GitHub rename, which the stored column would miss.
+     */
+    const targetUsername = identity.login ?? user.githubUsername;
+
     // Check if user has active deployments or critical operations
-    const hasActiveDeployments = await checkActiveDeployments(user.githubUsername);
+    const hasActiveDeployments = await checkActiveDeployments(targetUsername);
     if (hasActiveDeployments) {
       throw new Error("Cannot revoke access while user has active deployments");
     }
@@ -403,8 +519,10 @@ export async function revokeGitHubAccess(userId: string) {
     logger.info("Removing user as collaborator", {
       owner: siteConfig.deliveryRepo.owner,
       repo: siteConfig.deliveryRepo.name,
-      username: user.githubUsername,
+      username: targetUsername,
     });
+
+    let canceledInvitation = false;
 
     try {
       // First, check for and cancel any pending invitations
@@ -415,13 +533,13 @@ export async function revokeGitHubAccess(userId: string) {
         });
 
         const pendingInvitation = invitationsResponse?.data?.find(
-          (inv) => inv.invitee?.login?.toLowerCase() === user.githubUsername?.toLowerCase()
+          (inv) => inv.invitee?.login?.toLowerCase() === targetUsername.toLowerCase()
         );
 
         if (pendingInvitation) {
           logger.info("Found pending invitation, canceling it", {
             invitationId: pendingInvitation.id,
-            username: user.githubUsername,
+            username: targetUsername,
           });
 
           await octokit?.rest.repos.deleteInvitation({
@@ -430,15 +548,17 @@ export async function revokeGitHubAccess(userId: string) {
             invitation_id: pendingInvitation.id,
           });
 
+          canceledInvitation = true;
+
           logger.info("Successfully canceled pending invitation", {
             invitationId: pendingInvitation.id,
-            username: user.githubUsername,
+            username: targetUsername,
           });
         }
       } catch (invError) {
         logger.warn("Error checking/canceling invitations", {
           error: invError instanceof Error ? invError.message : "Unknown error",
-          username: user.githubUsername,
+          username: targetUsername,
         });
         // Continue with removing collaborator even if invitation check fails
       }
@@ -447,7 +567,7 @@ export async function revokeGitHubAccess(userId: string) {
       const response = await octokit?.rest.repos.removeCollaborator({
         owner: siteConfig.deliveryRepo.owner,
         repo: siteConfig.deliveryRepo.name,
-        username: user.githubUsername,
+        username: targetUsername,
       });
 
       // 204 = success, 404 = user was not a collaborator (might have been just invited)
@@ -455,9 +575,12 @@ export async function revokeGitHubAccess(userId: string) {
         throw new Error(`Failed to remove collaborator: ${response?.status}`);
       }
 
+      const removedCollaborator = response?.status === 204;
+
       logger.info("Successfully removed user as collaborator", {
         status: response?.status,
-        username: user.githubUsername,
+        username: targetUsername,
+        removedCollaborator,
       });
 
       // If this is a stub (pending invite) record, delete it; otherwise just clear the username
@@ -476,12 +599,21 @@ export async function revokeGitHubAccess(userId: string) {
 
       logger.info("Successfully revoked GitHub access", {
         userId,
-        githubUsername: user.githubUsername,
+        githubUsername: targetUsername,
+        removedCollaborator,
+        canceledInvitation,
       });
+
+      return {
+        status: "revoked",
+        githubUsername: targetUsername,
+        removedCollaborator,
+        canceledInvitation,
+      };
     } catch (removeError) {
       logger.error("Failed to remove GitHub collaborator", {
         error: removeError instanceof Error ? removeError.message : "Unknown error",
-        username: user.githubUsername,
+        username: targetUsername,
       });
       throw removeError;
     }

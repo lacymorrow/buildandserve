@@ -52,7 +52,12 @@ describe("admin GitHub actions authorization", () => {
     }));
     mocks.onConflictDoUpdate.mockResolvedValue(undefined);
     mocks.grantGitHubAccess.mockResolvedValue(undefined);
-    mocks.revokeGitHubAccess.mockResolvedValue(undefined);
+    mocks.revokeGitHubAccess.mockResolvedValue({
+      status: "revoked",
+      githubUsername: "collaborator",
+      removedCollaborator: true,
+      canceledInvitation: false,
+    });
   });
 
   describe("addCollaboratorAction", () => {
@@ -154,6 +159,57 @@ describe("admin GitHub actions authorization", () => {
 
       expect(result).toEqual({ success: true });
       expect(mocks.revokeGitHubAccess).toHaveBeenCalledWith("collaborator-user-id");
+    });
+
+    /*
+     * The action used to answer `{ success: true }` whatever the service
+     * returned, so the owner-skip branch (which removes nobody) reported a
+     * successful revoke to the operator. LAC-5302.
+     */
+    it("reports the owner-skip as a failure, naming the reason", async () => {
+      mocks.auth.mockResolvedValue({ user: { id: "admin-1", email: "admin@example.com" } });
+      mocks.isAdmin.mockResolvedValue(true);
+      mocks.revokeGitHubAccess.mockResolvedValue({
+        status: "skipped",
+        reason: "delivery_repo_owner",
+        githubUsername: "lacymorrow",
+      });
+
+      const result = await revokeGitHubAccessAction("owner-user-id");
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/owns the delivery repository/i);
+    });
+
+    it("warns rather than claiming a removal when GitHub had nothing to remove", async () => {
+      mocks.auth.mockResolvedValue({ user: { id: "admin-1", email: "admin@example.com" } });
+      mocks.isAdmin.mockResolvedValue(true);
+      mocks.revokeGitHubAccess.mockResolvedValue({
+        status: "revoked",
+        githubUsername: "buyer",
+        removedCollaborator: false,
+        canceledInvitation: false,
+      });
+
+      const result = await revokeGitHubAccessAction("buyer-user-id");
+
+      expect(result.success).toBe(true);
+      expect(result.warning).toMatch(/nothing was removed/i);
+    });
+
+    it("reports a disabled GitHub integration as a failure", async () => {
+      mocks.auth.mockResolvedValue({ user: { id: "admin-1", email: "admin@example.com" } });
+      mocks.isAdmin.mockResolvedValue(true);
+      mocks.revokeGitHubAccess.mockResolvedValue({
+        status: "skipped",
+        reason: "service_disabled",
+        githubUsername: null,
+      });
+
+      const result = await revokeGitHubAccessAction("collaborator-user-id");
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/disabled/i);
     });
   });
 });

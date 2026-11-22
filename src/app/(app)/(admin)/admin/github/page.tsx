@@ -10,7 +10,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DataTable } from "@/components/ui/data-table/data-table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { constructMetadata } from "@/config/metadata";
-import { siteConfig } from "@/config/site-config";
 import { safeDbExecute } from "@/server/db";
 import { getCollaboratorDetails } from "@/server/services/github/github-service";
 import { AddCollaboratorForm } from "./_components/add-collaborator-form";
@@ -76,14 +75,12 @@ async function GitHubUsersTableContent() {
         return {
           ...user,
           githubDetails: null,
-          isOwner: false,
         };
       }
       const details = await getCollaboratorDetails(user.githubUsername);
       return {
         ...user,
         githubDetails: details,
-        isOwner: user.githubUsername === siteConfig.deliveryRepo.owner,
       };
     })
   );

@@ -50,8 +50,11 @@ export async function disconnectGitHub() {
     // First revoke GitHub access (remove from repo collaborators)
     console.log("[disconnectGitHub] Revoking GitHub access for user:", session.user.id);
     try {
-      await revokeGitHubAccess(session.user.id);
-      console.log("[disconnectGitHub] Successfully revoked GitHub access");
+      const outcome = await revokeGitHubAccess(session.user.id);
+      // Say which one it was. This logged "Successfully revoked" even for the
+      // branches that remove nobody (LAC-5302). The local cleanup below still
+      // runs either way: disconnect is best-effort by design, see above.
+      console.log("[disconnectGitHub] Revoke outcome:", outcome);
     } catch (revokeError) {
       console.error("[disconnectGitHub] Failed to revoke GitHub access:", revokeError);
       // Continue with cleanup even if revoke fails

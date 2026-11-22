@@ -29,7 +29,9 @@ const mocks = vi.hoisted(() => ({
   removeCollaborator: vi.fn(),
   listDeployments: vi.fn(),
   getByUsername: vi.fn(),
+  getById: vi.fn(),
   findFirst: vi.fn(),
+  findFirstAccount: vi.fn(),
   set: vi.fn(),
 }));
 
@@ -49,6 +51,7 @@ vi.mock("@octokit/rest", () => ({
       },
       users: {
         getByUsername: mocks.getByUsername,
+        getById: mocks.getById,
       },
     };
   },
@@ -67,7 +70,10 @@ vi.mock("@/server/db", () => {
   };
   return {
     db: {
-      query: { users: { findFirst: mocks.findFirst } },
+      query: {
+        users: { findFirst: mocks.findFirst },
+        accounts: { findFirst: mocks.findFirstAccount },
+      },
       update: () => ({ set }),
       delete: () => ({ where }),
     },
@@ -170,6 +176,7 @@ describe("GitHub delivery repo resolution (LAC-5299)", () => {
         githubUsername: "buyer",
         email: "buyer@example.com",
       });
+      mocks.findFirstAccount.mockResolvedValue(undefined);
       mocks.listDeployments.mockResolvedValue({ data: [] });
       mocks.listInvitations.mockResolvedValue({ data: [{ id: 7, invitee: { login: "buyer" } }] });
       mocks.deleteInvitation.mockResolvedValue({ status: 204 });
@@ -194,14 +201,13 @@ describe("GitHub delivery repo resolution (LAC-5299)", () => {
      *
      * Skipping the collaborator removal for the owner is intended: GitHub
      * rejects `removeCollaborator` for a repo's owner, and succeeding would be
-     * worse than failing. Clearing the stored username is the whole revoke.
+     * worse than failing.
      *
-     * This test pins the intended behaviour, NOT the security of it. The branch
-     * is reachable by any user, because `users.githubUsername` is user-writable
-     * via `updateProfile` and revoke trusts it for identity: set it to the
-     * owner's login and a real collaborator survives a revoke that reports
-     * success. Tracked as LAC-5302, which is where the guard belongs. When that
-     * lands, this test's expectations change.
+     * What selects the branch changed in LAC-5302: the verified OAuth identity
+     * rather than the stored column, and the answer names itself as a skip
+     * instead of returning a bare `true`. The identity half has its own suite
+     * in `github-revoke-identity.test.ts`; this case keeps the repo pair under
+     * test, which is what this file is for.
      */
     it("skips the collaborator removal for the delivery repo's own owner", async () => {
       mocks.findFirst.mockResolvedValue({
@@ -209,9 +215,15 @@ describe("GitHub delivery repo resolution (LAC-5299)", () => {
         githubUsername: DELIVERY.owner,
         email: "me@lacymorrow.com",
       });
+      mocks.findFirstAccount.mockResolvedValue({ providerAccountId: "1" });
+      mocks.getById.mockResolvedValue({ data: { login: DELIVERY.owner } });
       const { revokeGitHubAccess } = await importService();
 
-      await expect(revokeGitHubAccess("owner-1")).resolves.toBe(true);
+      await expect(revokeGitHubAccess("owner-1")).resolves.toEqual({
+        status: "skipped",
+        reason: "delivery_repo_owner",
+        githubUsername: DELIVERY.owner,
+      });
 
       expect(mocks.removeCollaborator).not.toHaveBeenCalled();
       expect(mocks.listInvitations).not.toHaveBeenCalled();
@@ -225,6 +237,7 @@ describe("GitHub delivery repo resolution (LAC-5299)", () => {
         githubUsername: PUBLIC.owner,
         email: "someone@example.com",
       });
+      mocks.findFirstAccount.mockResolvedValue(undefined);
       mocks.listDeployments.mockResolvedValue({ data: [] });
       mocks.listInvitations.mockResolvedValue({ data: [] });
       mocks.removeCollaborator.mockResolvedValue({ status: 204 });

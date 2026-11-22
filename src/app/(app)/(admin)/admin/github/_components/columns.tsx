@@ -19,7 +19,6 @@ export interface GitHubUserData {
   createdAt: Date;
   updatedAt: Date | null;
   githubDetails: GitHubProfile | null;
-  isOwner: boolean;
 }
 
 function formatDate(date: Date | null) {
@@ -31,24 +30,31 @@ function GitHubAccessActionsCell({ row }: { row: Row<GitHubUserData> }) {
   const handleRevoke = async () => {
     try {
       const result = await revokeGitHubAccessAction(row.original.id);
-      if (result.success) {
+      if (!result.success) {
+        toast.error("Nothing was revoked", {
+          description: result.error ?? "Failed to revoke GitHub access",
+        });
+        return;
+      }
+
+      // A revoke that removed nobody is reported as itself, not as a success.
+      // This row used to render no button at all when the stored username
+      // matched the repo owner, so an operator had no control to click and no
+      // message to read (LAC-5302). The server decides now, and says so.
+      if (result.warning) {
+        toast.warning("Nothing to remove", { description: result.warning });
+      } else {
         toast.success("Access Revoked", {
           description: "GitHub access has been revoked successfully.",
         });
-        window.location.reload();
-      } else {
-        toast.error("Error", {
-          description: result.error ?? "Failed to revoke GitHub access",
-        });
       }
+      window.location.reload();
     } catch (_error) {
       toast.error("Error", {
         description: "Failed to revoke GitHub access",
       });
     }
   };
-
-  if (row.original.isOwner) return null;
 
   return (
     <Button variant="ghost" size="icon" onClick={() => void handleRevoke()} className="h-8 w-8">
