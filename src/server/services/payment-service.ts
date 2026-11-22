@@ -31,6 +31,7 @@ import {
   rowGrantsEntitlement,
 } from "@/lib/payments/entitlement";
 import { safeDbExecute } from "@/server/db";
+import { publicUserSelect } from "@/server/db/public-user-columns";
 import { type Customer, customers, type Payment, payments, users } from "@/server/db/schema";
 import {
   getEnabledProviders,
@@ -48,6 +49,32 @@ import {
  * rather than scaling with the size of the user table.
  */
 const USER_PAYMENT_CONCURRENCY = 10;
+
+/**
+ * The users columns `getUsersWithPayments` maps into {@link UserData}.
+ *
+ * `publicUserSelect` covers id/name/email/image; `role` and `createdAt` are
+ * returned to the admin table and `metadata` is parsed for `hadSubscription`.
+ * Nothing here reads `password`, so nothing here selects it (LAC-5138).
+ *
+ * `metadata` carries a live GitHub access token for GitHub users
+ * (`auth.config.ts`), so the raw string must not leave this service.
+ * `buildUserData` parses it and returns the `hadSubscription` boolean only;
+ * `UserData` has no metadata field, so the compiler holds that line
+ * (LAC-8882).
+ */
+const usersWithPaymentsSelect = {
+  ...publicUserSelect,
+  role: users.role,
+  metadata: users.metadata,
+  createdAt: users.createdAt,
+};
+
+/**
+ * A user row as `getPaymentsWithUsers` reads it: the shared public allowlist
+ * and nothing else.
+ */
+type PaymentUser = { [K in keyof typeof publicUserSelect]: (typeof users.$inferSelect)[K] };
 
 // Define PaymentData interface for frontend use
 export interface PaymentData {
@@ -293,7 +320,10 @@ const PaymentService = {
       const hasDbPurchase = await safeDbExecute(async (db) => {
         // Check if the user exists
         const user = await db
-          .select()
+          // Existence check only -- nothing below reads a column off `user`.
+          // `select()` with no argument would read the whole row, password
+          // hash included, to answer a question `id` answers (LAC-5138).
+          .select({ id: users.id })
           .from(users)
           .where(eq(users.id, userId))
           .limit(1)
@@ -396,7 +426,10 @@ const PaymentService = {
       const hasDbPurchase = await safeDbExecute(async (db) => {
         // Check if the user exists
         const user = await db
-          .select()
+          // Existence check only -- nothing below reads a column off `user`.
+          // `select()` with no argument would read the whole row, password
+          // hash included, to answer a question `id` answers (LAC-5138).
+          .select({ id: users.id })
           .from(users)
           .where(eq(users.id, userId))
           .limit(1)
@@ -482,7 +515,10 @@ const PaymentService = {
       const hasDbSubscription = await safeDbExecute(async (db) => {
         // Check if the user exists
         const user = await db
-          .select()
+          // Existence check only -- nothing below reads a column off `user`.
+          // `select()` with no argument would read the whole row, password
+          // hash included, to answer a question `id` answers (LAC-5138).
+          .select({ id: users.id })
           .from(users)
           .where(eq(users.id, userId))
           .limit(1)
@@ -534,7 +570,10 @@ const PaymentService = {
       const dbProducts = await safeDbExecute(async (db) => {
         // Check if the user exists
         const user = await db
-          .select()
+          // Existence check only -- nothing below reads a column off `user`.
+          // `select()` with no argument would read the whole row, password
+          // hash included, to answer a question `id` answers (LAC-5138).
+          .select({ id: users.id })
           .from(users)
           .where(eq(users.id, userId))
           .limit(1)
@@ -955,14 +994,17 @@ const PaymentService = {
      * provider orders. Index both ways up front so each lookup is O(1) instead
      * of a linear scan per payment/order (the N+1 this method used to have).
      */
-    let usersById = new Map<string, typeof users.$inferSelect>();
-    let usersByEmail = new Map<string, typeof users.$inferSelect>();
+    let usersById = new Map<string, PaymentUser>();
+    let usersByEmail = new Map<string, PaymentUser>();
 
     try {
       // Use safeDbExecute to handle database unavailability
       const dbPaymentsData = await safeDbExecute(async (db) => {
-        // Get all users from the database
-        const allUsers = await db.select().from(users);
+        // Get all users from the database. Explicit projection: this is an
+        // unfiltered read of every row, so `select()` would pull every
+        // password hash in the table into process memory to render four
+        // display fields (LAC-5138).
+        const allUsers = await db.select(publicUserSelect).from(users);
         usersById = new Map(allUsers.map((u) => [u.id, u]));
         usersByEmail = new Map();
         for (const user of allUsers) {
@@ -1183,8 +1225,10 @@ const PaymentService = {
   async getUsersWithPayments(): Promise<UserData[]> {
     try {
       return await safeDbExecute(async (db) => {
-        // Get all users
-        const allUsers = await db.select().from(users);
+        // Get all users. Same unfiltered read as `getPaymentsWithUsers`, with
+        // the three extra columns `buildUserData` maps into `UserData`. The
+        // password hash is not one of them (LAC-5138).
+        const allUsers = await db.select(usersWithPaymentsSelect).from(users);
 
         // Get all payments
         const allPayments = await db.select().from(payments);
