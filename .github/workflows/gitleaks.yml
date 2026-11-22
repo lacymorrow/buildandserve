@@ -27,7 +27,8 @@ jobs:
   scan-diff:
     name: Scan new commits
     # Gated off: Actions billing is a permanent WONTFIX (LAC-4925). Run
-    # `gitleaks protect --staged` locally instead; `bun run verify:pr` does.
+    # `gitleaks git --staged` locally instead: that is what .githooks/pre-commit
+    # runs, and `bun run verify:pr` scans the branch delta (LAC-7261, LAC-7275).
     if: ${{ vars.ACTIONS_BILLING_OK == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
