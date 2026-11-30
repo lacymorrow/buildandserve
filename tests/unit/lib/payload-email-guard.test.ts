@@ -36,10 +36,39 @@ const fromArgs = {
   defaultFromName: "Shipkit",
 };
 
+/**
+ * Why no test here calls `vi.stubEnv(name, undefined)`, and why the "unset"
+ * cases pass `""` instead:
+ *
+ * `vi.stubEnv` writes through vitest's `import.meta.env` proxy, which has
+ * `get` and `set` traps but no `deleteProperty` trap (vitest 4.1,
+ * `createImportMetaEnvProxy`). A set reaches `process.env`; a delete lands on
+ * the proxy's own stale target and never does. So `stubEnv(name, undefined)`
+ * is a silent no-op, and `vi.unstubAllEnvs()` cannot clear a variable that did
+ * not exist before the test either. Both leave the previous test's value in
+ * `process.env` for the next test to read.
+ *
+ * That cost two wrong greens in the suite this file replaced: the NODE_ENV
+ * "unset" case ran with `development` leaked from the test above it, and the
+ * cases after the override test ran with ALLOW_REAL_EMAIL_IN_DEV=true still
+ * set, so they asserted blocking while the override was on. LAC-9271.
+ *
+ * Every env-reading test therefore sets all three variables explicitly, to a
+ * real string. `""` is what the predicate sees for an unset var anyway, and it
+ * is also how a defined-but-empty Vercel variable arrives. The genuine
+ * `undefined` cases are covered where the value is passed in as an argument
+ * rather than read from `process.env`.
+ */
+
 describe("blockedEmailAdapter", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    // Explicit, because an env var left set by an earlier test is not cleared
+    // for us. See the note above this describe.
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
     vi.spyOn(console, "warn").mockImplementation(() => {});
     // Resolves rather than rejects, so an escaping call fails the assertion
     // below instead of failing the test with a network error.
@@ -52,6 +81,7 @@ describe("blockedEmailAdapter", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -74,6 +104,19 @@ describe("blockedEmailAdapter", () => {
     expect(String(logged)).toContain("someone-real@gmail.com");
     expect(String(logged)).toContain("ALLOW_REAL_EMAIL_IN_DEV=true");
     expect(JSON.stringify(payload)).toContain("here is a link");
+  });
+
+  it("blames VERCEL_ENV on a preview, where NODE_ENV would mislead (LAC-9271)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    const adapter = blockedEmailAdapter(fromArgs)(adapterArgs);
+
+    await adapter.sendEmail(message);
+
+    const [logged] = warn.mock.calls[0] ?? [];
+    expect(String(logged)).toContain("VERCEL_ENV");
+    expect(String(logged)).not.toContain("NODE_ENV");
   });
 
   it("keeps the from-address Payload was configured with", () => {
@@ -105,6 +148,7 @@ describe("payloadEmailIsBlocked", () => {
 
   it("sends in production", () => {
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
 
     expect(payloadEmailIsBlocked()).toBe(false);
@@ -112,6 +156,7 @@ describe("payloadEmailIsBlocked", () => {
 
   it("blocks in development", () => {
     vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
 
     expect(payloadEmailIsBlocked()).toBe(true);
@@ -119,6 +164,31 @@ describe("payloadEmailIsBlocked", () => {
 
   it("reads the override, so the escape hatch works for Payload too", () => {
     vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "true");
+
+    expect(payloadEmailIsBlocked()).toBe(false);
+  });
+
+  it("blocks on a Vercel preview, where NODE_ENV reads production (LAC-9271)", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
+
+    expect(payloadEmailIsBlocked()).toBe(true);
+  });
+
+  it("sends on a Vercel production deployment", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
+
+    expect(payloadEmailIsBlocked()).toBe(false);
+  });
+
+  it("lets the override through on a preview", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "true");
 
     expect(payloadEmailIsBlocked()).toBe(false);

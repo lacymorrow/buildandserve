@@ -1,5 +1,9 @@
 import type { PayloadEmailAdapter } from "payload";
-import { BLOCKED_RESULT_ID, shouldBlockRealEmail } from "@/lib/resend-guard";
+import {
+  BLOCKED_RESULT_ID,
+  realEmailBlockReasonFromProcess,
+  shouldBlockRealEmail,
+} from "@/lib/resend-guard";
 
 /**
  * Keeps Payload from reaching real inboxes outside production.
@@ -37,7 +41,7 @@ export const blockedEmailAdapter =
     sendEmail: (message) => {
       console.warn(
         `[payload-email] Blocked an email to ${JSON.stringify(message.to ?? null)}: ` +
-          `NODE_ENV is "${process.env.NODE_ENV ?? "unset"}", not "production". ` +
+          `${realEmailBlockReasonFromProcess()}. ` +
           "Set ALLOW_REAL_EMAIL_IN_DEV=true to send for real. Payload:",
         message
       );
@@ -55,5 +59,6 @@ export const blockedEmailAdapter =
 export const payloadEmailIsBlocked = (): boolean =>
   shouldBlockRealEmail({
     nodeEnv: process.env.NODE_ENV,
+    vercelEnv: process.env.VERCEL_ENV,
     allowRealEmail: process.env.ALLOW_REAL_EMAIL_IN_DEV,
   });

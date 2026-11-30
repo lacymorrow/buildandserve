@@ -14,6 +14,11 @@ import type { Resend } from "resend";
  * the default. This inverts it: outside production nothing leaves the process
  * unless `ALLOW_REAL_EMAIL_IN_DEV` is set to `true`.
  *
+ * "Outside production" is two conditions, not one. A Vercel preview build sets
+ * `NODE_ENV=production`, so keying on `NODE_ENV` alone left every preview
+ * deployment sending real mail and writing real contacts from an unreviewed
+ * branch. `VERCEL_ENV=preview` is the second trigger (LAC-9271).
+ *
  * The patch goes on the client's HTTP verbs rather than on `emails.send`,
  * because every namespace in the SDK (emails, batch, broadcasts, contacts,
  * segments, domains, apiKeys) issues its writes through
@@ -47,24 +52,77 @@ export const BLOCKED_RESULT_ID = "resend-blocked-outside-production";
 export interface RealEmailGuardEnv {
   /** `process.env.NODE_ENV`. */
   nodeEnv: string | undefined;
+  /**
+   * `process.env.VERCEL_ENV`: `"production"`, `"preview"` or `"development"`
+   * on Vercel, and unset everywhere else.
+   *
+   * Required rather than optional on purpose. A forgotten key is this
+   * defect's own shape - a transport that quietly stops being guarded - and a
+   * required field turns that into a typecheck error instead.
+   */
+  vercelEnv: string | undefined;
   /** `process.env.ALLOW_REAL_EMAIL_IN_DEV`. */
   allowRealEmail: string | undefined;
 }
 
+/** Lowercased and trimmed, so a stray space or case cannot slip past a match. */
+const normalize = (value: string | undefined): string | undefined => value?.trim().toLowerCase();
+
 /**
  * True when this process must not write to Resend.
  *
- * Production always sends. Everything else - `development`, `test`, and an
- * unset `NODE_ENV` - refuses unless the override is an explicit `true`, so the
- * safe answer is the one you get by doing nothing.
+ * Two reasons to refuse, and the override clears both:
+ *
+ * 1. `NODE_ENV` is not `production`: `development`, `test`, or unset.
+ * 2. `VERCEL_ENV` is `preview`. A Vercel preview build sets
+ *    `NODE_ENV=production`, so reason 1 alone let every preview deployment
+ *    send real mail and write real contacts, from a branch nobody reviewed.
+ *
+ * Reason 2 keys on the positive value only. An unset `VERCEL_ENV` - a
+ * self-hoster, a Docker image, a CI job - keeps whatever `NODE_ENV` says, so
+ * this adds no new refusal off Vercel. `VERCEL_ENV=development` (`vercel dev`)
+ * needs no arm of its own: it sets `NODE_ENV=development`, which reason 1
+ * already catches.
+ *
+ * Doing nothing is the safe answer in every case.
  */
-export const shouldBlockRealEmail = ({ nodeEnv, allowRealEmail }: RealEmailGuardEnv): boolean => {
-  if (nodeEnv === "production") {
+export const shouldBlockRealEmail = ({
+  nodeEnv,
+  vercelEnv,
+  allowRealEmail,
+}: RealEmailGuardEnv): boolean => {
+  if (normalize(allowRealEmail) === "true") {
     return false;
   }
 
-  return allowRealEmail?.trim().toLowerCase() !== "true";
+  if (normalize(vercelEnv) === "preview") {
+    return true;
+  }
+
+  return nodeEnv !== "production";
 };
+
+/**
+ * Why a write was refused, for the log line.
+ *
+ * Its own function because all three transports log it and the reason is no
+ * longer always `NODE_ENV`: on a Vercel preview `NODE_ENV` reads `production`,
+ * so naming it there would send a reader to a variable that looks correct.
+ */
+export const realEmailBlockReason = ({
+  nodeEnv,
+  vercelEnv,
+}: Omit<RealEmailGuardEnv, "allowRealEmail">): string =>
+  normalize(vercelEnv) === "preview"
+    ? 'VERCEL_ENV is "preview", so this is a Vercel preview deployment'
+    : `NODE_ENV is "${nodeEnv ?? "unset"}", not "production"`;
+
+/** The reason read from the live process, which is what every log site wants. */
+export const realEmailBlockReasonFromProcess = (): string =>
+  realEmailBlockReason({
+    nodeEnv: process.env.NODE_ENV,
+    vercelEnv: process.env.VERCEL_ENV,
+  });
 
 /**
  * Replaces the client's write verbs with loggers. Mutates and returns the same
@@ -80,8 +138,8 @@ export const applyRealEmailGuard = <T extends Resend>(client: T): T => {
       writable: true,
       value: (path: string, entity?: unknown) => {
         console.warn(
-          `[resend] Blocked ${method.toUpperCase()} ${path}: NODE_ENV is ` +
-            `"${process.env.NODE_ENV ?? "unset"}", not "production". ` +
+          `[resend] Blocked ${method.toUpperCase()} ${path}: ` +
+            `${realEmailBlockReasonFromProcess()}. ` +
             "Set ALLOW_REAL_EMAIL_IN_DEV=true to send for real. Payload:",
           entity ?? null
         );
@@ -124,11 +182,19 @@ export interface MagicLinkRequest {
  *
  * The link is logged rather than swallowed, so a developer can still click
  * through and finish the sign-in locally.
+ *
+ * On a Vercel preview that log is the project's runtime log, so a live sign-in
+ * token for whatever address was typed sits there. Logged anyway, deliberately:
+ * before this guard a preview mailed that same token to an address an anonymous
+ * visitor chose, from our verified domain, so the change moves the token from an
+ * attacker-chosen inbox into a surface only the Vercel team can read. A tester
+ * who needs the mail to actually arrive sets ALLOW_REAL_EMAIL_IN_DEV=true on
+ * that deployment. LAC-9271.
  */
 export const blockedMagicLinkSender = ({ identifier, url }: MagicLinkRequest): Promise<void> => {
   console.warn(
-    `[auth] Blocked a magic-link email to ${identifier}: NODE_ENV is ` +
-      `"${process.env.NODE_ENV ?? "unset"}", not "production". ` +
+    `[auth] Blocked a magic-link email to ${identifier}: ` +
+      `${realEmailBlockReasonFromProcess()}. ` +
       "Set ALLOW_REAL_EMAIL_IN_DEV=true to send for real. Sign in with this URL:\n" +
       url
   );

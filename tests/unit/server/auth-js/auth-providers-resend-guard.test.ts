@@ -91,6 +91,29 @@ const requestMagicLink = (provider: {
     request: new Request(MAGIC_LINK),
   });
 
+/**
+ * Why no test here calls `vi.stubEnv(name, undefined)`, and why the "unset"
+ * cases pass `""` instead:
+ *
+ * `vi.stubEnv` writes through vitest's `import.meta.env` proxy, which has
+ * `get` and `set` traps but no `deleteProperty` trap (vitest 4.1,
+ * `createImportMetaEnvProxy`). A set reaches `process.env`; a delete lands on
+ * the proxy's own stale target and never does. So `stubEnv(name, undefined)`
+ * is a silent no-op, and `vi.unstubAllEnvs()` cannot clear a variable that did
+ * not exist before the test either. Both leave the previous test's value in
+ * `process.env` for the next test to read.
+ *
+ * That cost two wrong greens in the suite this file replaced: the NODE_ENV
+ * "unset" case ran with `development` leaked from the test above it, and the
+ * cases after the override test ran with ALLOW_REAL_EMAIL_IN_DEV=true still
+ * set, so they asserted blocking while the override was on. LAC-9271.
+ *
+ * Every env-reading test therefore sets all three variables explicitly, to a
+ * real string. `""` is what the predicate sees for an unset var anyway, and it
+ * is also how a defined-but-empty Vercel variable arrives. The genuine
+ * `undefined` cases are covered where the value is passed in as an argument
+ * rather than read from `process.env`.
+ */
 describe("Auth.js magic-link provider: real email outside production", () => {
   let fetchSpy: ReturnType<typeof vi.fn>;
   let warnSpy: ReturnType<typeof vi.spyOn>;
@@ -110,7 +133,8 @@ describe("Auth.js magic-link provider: real email outside production", () => {
 
   it("sends nothing in development", async () => {
     vi.stubEnv("NODE_ENV", "development");
-    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", undefined);
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
 
     const provider = await loadResendProvider();
     await requestMagicLink(provider);
@@ -119,8 +143,9 @@ describe("Auth.js magic-link provider: real email outside production", () => {
   });
 
   it("sends nothing with NODE_ENV unset", async () => {
-    vi.stubEnv("NODE_ENV", undefined);
-    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", undefined);
+    vi.stubEnv("NODE_ENV", "");
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
 
     const provider = await loadResendProvider();
     await requestMagicLink(provider);
@@ -130,7 +155,8 @@ describe("Auth.js magic-link provider: real email outside production", () => {
 
   it("logs the recipient and the magic link so dev can still sign in", async () => {
     vi.stubEnv("NODE_ENV", "development");
-    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", undefined);
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
 
     const provider = await loadResendProvider();
     await requestMagicLink(provider);
@@ -142,7 +168,8 @@ describe("Auth.js magic-link provider: real email outside production", () => {
 
   it("withholds the API key from the provider in development", async () => {
     vi.stubEnv("NODE_ENV", "development");
-    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", undefined);
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
 
     const provider = await loadResendProvider();
 
@@ -151,7 +178,8 @@ describe("Auth.js magic-link provider: real email outside production", () => {
 
   it("sends for real in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", undefined);
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
 
     const provider = await loadResendProvider();
     await requestMagicLink(provider);
@@ -163,6 +191,7 @@ describe("Auth.js magic-link provider: real email outside production", () => {
 
   it("sends for real in development when the override is explicitly true", async () => {
     vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "true");
 
     const provider = await loadResendProvider();
@@ -174,11 +203,71 @@ describe("Auth.js magic-link provider: real email outside production", () => {
 
   it("does not treat a non-true override as permission", async () => {
     vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "1");
 
     const provider = await loadResendProvider();
     await requestMagicLink(provider);
 
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing on a Vercel preview, where NODE_ENV is production (LAC-9271)", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
+
+    const provider = await loadResendProvider();
+    await requestMagicLink(provider);
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("withholds the API key from the provider on a preview", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
+
+    const provider = await loadResendProvider();
+
+    expect(provider.apiKey).toBe("");
+  });
+
+  it("logs the magic link on a preview, blaming VERCEL_ENV rather than NODE_ENV", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
+
+    const provider = await loadResendProvider();
+    await requestMagicLink(provider);
+
+    const logged = warnSpy.mock.calls.flat().map(String).join(" ");
+    expect(logged).toContain(MAGIC_LINK);
+    expect(logged).toContain("VERCEL_ENV");
+    expect(logged).not.toContain("NODE_ENV");
+  });
+
+  it("sends for real on a Vercel production deployment", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "");
+
+    const provider = await loadResendProvider();
+    await requestMagicLink(provider);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(provider.apiKey).toBe("re_live_key_that_must_not_be_used");
+  });
+
+  it("sends for real on a preview when the override is explicitly true", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("ALLOW_REAL_EMAIL_IN_DEV", "true");
+
+    const provider = await loadResendProvider();
+    await requestMagicLink(provider);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(provider.apiKey).toBe("re_live_key_that_must_not_be_used");
   });
 });

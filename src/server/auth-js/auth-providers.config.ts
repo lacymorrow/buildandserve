@@ -23,6 +23,7 @@ import { AuthService } from "@/server/services/auth-service";
  */
 const blockRealEmail = shouldBlockRealEmail({
   nodeEnv: process.env.NODE_ENV,
+  vercelEnv: process.env.VERCEL_ENV,
   allowRealEmail: process.env.ALLOW_REAL_EMAIL_IN_DEV,
 });
 
