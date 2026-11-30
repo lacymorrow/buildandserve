@@ -21,6 +21,11 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # onnxruntime-node's postinstall fetches GPU binaries on Linux x64, and the
+  # 1.21.0 download returns 404 (seen 2026-11-29). CI runners have no GPU.
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+
 jobs:
   typecheck:
     runs-on: ubuntu-latest

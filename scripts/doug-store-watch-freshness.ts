@@ -10,7 +10,8 @@
  * afterwards.
  *
  * This reads the evidence the watch leaves behind and alerts when it stops
- * arriving. Two properties make it worth having:
+ * arriving. A voided run (`harness_error`) leaves a report too, but it proves
+ * nothing about the stores, so it does not count (LAC-9166). Two properties make it worth having:
  *
  * 1. **It does not run inside the Paperclip runner.** The runner is the thing
  *    that fails, so a check scheduled by the runner inherits the failure. This
@@ -119,7 +120,7 @@ export function assessStaleness(
       stale: true,
       newest: null,
       ageHours: null,
-      line: "Store watch is blind: no run has ever been recorded. Doug's stores are unwatched.",
+      line: "Store watch is blind: no completed check has ever been recorded. Doug's stores are unwatched.",
       alertKey: "stale-since:never",
     };
   }
@@ -134,8 +135,8 @@ export function assessStaleness(
     newest,
     ageHours,
     line:
-      `Store watch is blind: no run in ${formatAge(ageHours)}. ` +
-      `Last run ${easternTime(newest.startedAtMs)}, expected twice daily (08:00 and 20:00 ET). ` +
+      `Store watch is blind: no completed check in ${formatAge(ageHours)}. ` +
+      `Last good run ${easternTime(newest.startedAtMs)}, expected twice daily (08:00 and 20:00 ET). ` +
       `Doug's stores are unwatched.`,
     alertKey: `stale-since:${new Date(newest.startedAtMs).toISOString()}`,
   };
@@ -152,11 +153,26 @@ export function shouldNotify(current: Staleness, lastAlertKey: string | null): b
 }
 
 /**
- * Every run directory that actually left a report. A directory with no
- * `report.json` is a run that died before producing evidence, which is the
- * condition being alerted on rather than a reason to call the watch healthy.
+ * False for a run the watch itself voided. On 2026-11-29 an overloaded host
+ * produced two `harness_error` reports and this check counted them as the watch
+ * being alive while nobody had looked at the stores (LAC-9166). An unreadable
+ * report still counts, for the reason given on `readStartedAt`.
  */
-async function readRuns(base: string): Promise<RunSummary[]> {
+export function checkedTheStores(reportJson: string): boolean {
+  try {
+    return (JSON.parse(reportJson) as { verdict?: unknown }).verdict !== "harness_error";
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Every run directory whose report says something about the stores. A directory
+ * with no `report.json` is a run that died before producing evidence, and a
+ * voided one is a run that could not look. Both are the condition being alerted
+ * on rather than a reason to call the watch healthy.
+ */
+export async function readRuns(base: string): Promise<RunSummary[]> {
   const names = await readdir(base).catch(() => [] as string[]);
   const runs: RunSummary[] = [];
   for (const name of names) {
@@ -164,7 +180,7 @@ async function readRuns(base: string): Promise<RunSummary[]> {
     const info = await stat(dir).catch(() => null);
     if (!info?.isDirectory()) continue;
     const report = await readFile(path.join(dir, "report.json"), "utf8").catch(() => null);
-    if (report === null) continue;
+    if (report === null || !checkedTheStores(report)) continue;
     runs.push({ name, startedAtMs: readStartedAt(report, info.mtimeMs) });
   }
   return runs;

@@ -1,8 +1,13 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   assessStaleness,
+  checkedTheStores,
   formatAge,
   type RunSummary,
+  readRuns,
   readStartedAt,
   STALE_AFTER_HOURS,
   shouldNotify,
@@ -47,7 +52,7 @@ describe("assessStaleness", () => {
     expect(verdict.newest?.name).toBe("last-good");
     expect(verdict.ageHours).toBe(24);
     expect(verdict.line).toBe(
-      "Store watch is blind: no run in 24h. Last run 2026-10-12 08:00 ET, expected twice daily (08:00 and 20:00 ET). Doug's stores are unwatched."
+      "Store watch is blind: no completed check in 24h. Last good run 2026-10-12 08:00 ET, expected twice daily (08:00 and 20:00 ET). Doug's stores are unwatched."
     );
   });
 
@@ -66,7 +71,7 @@ describe("assessStaleness", () => {
     expect(verdict.newest).toBeNull();
     expect(verdict.ageHours).toBeNull();
     expect(verdict.line).toBe(
-      "Store watch is blind: no run has ever been recorded. Doug's stores are unwatched."
+      "Store watch is blind: no completed check has ever been recorded. Doug's stores are unwatched."
     );
     expect(verdict.alertKey).toBe("stale-since:never");
   });
@@ -95,7 +100,7 @@ describe("assessStaleness", () => {
       [{ name: "midnight", startedAtMs: midnightEt }],
       midnightEt + 24 * 3_600_000
     );
-    expect(verdict.line).toContain("Last run 2026-10-13 00:00 ET");
+    expect(verdict.line).toContain("Last good run 2026-10-13 00:00 ET");
   });
 });
 
@@ -170,5 +175,38 @@ describe("formatAge", () => {
 describe("STALE_AFTER_HOURS", () => {
   it("is one twice-daily gap plus an hour of grace", () => {
     expect(STALE_AFTER_HOURS).toBe(13);
+  });
+});
+
+describe("voided runs (LAC-9166)", () => {
+  const report = (verdict: string, ageHours: number) =>
+    JSON.stringify({ verdict, startedAt: new Date(hoursAgo(ageHours)).toISOString() });
+
+  it("counts every verdict that looked at the stores, and not harness_error", () => {
+    expect(checkedTheStores(report("clean", 1))).toBe(true);
+    expect(checkedTheStores(report("incident", 1))).toBe(true);
+    expect(checkedTheStores(report("needs_adaptation", 1))).toBe(true);
+    expect(checkedTheStores(report("harness_error", 1))).toBe(false);
+    expect(checkedTheStores('{"verdict": "harn')).toBe(true);
+  });
+
+  it("goes stale when only voided runs have landed since the last good one", async () => {
+    const base = await mkdtemp(path.join(tmpdir(), "store-watch-"));
+    try {
+      const runs = [
+        ["good", report("clean", 24)],
+        ["voided-1", report("harness_error", 2)],
+        ["voided-2", report("harness_error", 1)],
+      ];
+      for (const [name, body] of runs) {
+        await mkdir(path.join(base, name));
+        await writeFile(path.join(base, name, "report.json"), body);
+      }
+      const verdict = assessStaleness(await readRuns(base), NOW);
+      expect(verdict.stale).toBe(true);
+      expect(verdict.newest?.name).toBe("good");
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
   });
 });
