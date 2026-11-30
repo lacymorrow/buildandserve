@@ -14,6 +14,7 @@ import sharp from "sharp";
 
 import { RESEND_FROM_EMAIL } from "@/config/constants";
 import { buildTimeFeatures } from "@/config/features-config";
+import { blockedEmailAdapter, payloadEmailIsBlocked } from "@/lib/payload-email-guard";
 import { siteConfig } from "./config/site-config";
 // Import components using path strings for Payload 3.0
 // We'll use component paths instead of direct imports
@@ -238,14 +239,24 @@ const config = {
         ]
       : []),
   ],
-  // If RESEND_API_KEY is set, use the resend adapter
+  // If RESEND_API_KEY is set, use the resend adapter.
+  //
+  // Outside production the real adapter is not built at all: Payload's adapter
+  // holds the key and fetches api.resend.com itself, so it bypasses the SDK
+  // guard in resend-guard.ts and would still mail real people from a laptop.
+  // LAC-9223.
   ...(buildTimeFeatures.AUTH_RESEND_ENABLED
     ? {
-        email: resendAdapter({
-          defaultFromAddress: RESEND_FROM_EMAIL,
-          defaultFromName: emailFromName, // Use config value
-          apiKey: process.env.RESEND_API_KEY ?? "",
-        }),
+        email: payloadEmailIsBlocked()
+          ? blockedEmailAdapter({
+              defaultFromAddress: RESEND_FROM_EMAIL,
+              defaultFromName: emailFromName,
+            })
+          : resendAdapter({
+              defaultFromAddress: RESEND_FROM_EMAIL,
+              defaultFromName: emailFromName, // Use config value
+              apiKey: process.env.RESEND_API_KEY ?? "",
+            }),
       }
     : {}),
   telemetry: false,

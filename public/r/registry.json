@@ -666,6 +666,16 @@
           "target": "~/src/payload.config.ts"
         },
         {
+          "path": "src/lib/resend-guard.ts",
+          "type": "registry:lib",
+          "target": "~/src/lib/resend-guard.ts"
+        },
+        {
+          "path": "src/lib/payload-email-guard.ts",
+          "type": "registry:lib",
+          "target": "~/src/lib/payload-email-guard.ts"
+        },
+        {
           "path": "src/lib/payload/blocks/content.tsx",
           "type": "registry:component",
           "target": "~/src/lib/payload/blocks/content.tsx"
@@ -1157,6 +1167,11 @@
           "path": "src/server/auth-js/auth-providers.config.ts",
           "type": "registry:lib",
           "target": "~/src/server/auth-js/auth-providers.config.ts"
+        },
+        {
+          "path": "src/lib/resend-guard.ts",
+          "type": "registry:lib",
+          "target": "~/src/lib/resend-guard.ts"
         },
         {
           "path": "src/server/auth-js/auth-providers-utils.ts",
@@ -2403,6 +2418,11 @@
           "path": "src/lib/resend.ts",
           "type": "registry:lib",
           "target": "~/src/lib/resend.ts"
+        },
+        {
+          "path": "src/lib/resend-guard.ts",
+          "type": "registry:lib",
+          "target": "~/src/lib/resend-guard.ts"
         },
         {
           "path": "src/lib/utils/email-utils.ts",
