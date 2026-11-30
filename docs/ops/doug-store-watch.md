@@ -255,9 +255,9 @@ So a second, much smaller job watches the first one:
 bun scripts/doug-store-watch-freshness.ts [--notify] [--max-age-hours N] [--evidence <dir>]
 ```
 
-It reads the newest `store-watch-runs/<ts>/report.json` and compares its
-`startedAt` to now. Under 13 hours, it prints nothing and exits 0. Over 13
-hours, or if no run has ever been recorded, it prints one line and exits 1.
+It reads the newest `store-watch-runs/<ts>/report.json` whose verdict is not
+`harness_error` and compares its `startedAt` to now. Under 13 hours, it prints
+nothing and exits 0. Over 13 hours, or if no such run has ever been recorded, it prints one line and exits 1.
 Thirteen hours is one full 12h gap between the two daily slots plus an hour of
 slack, so a run that merely started late does not wake anyone. Change the
 cadence and this threshold moves with it: longest gap between slots, plus 1h.
@@ -277,6 +277,9 @@ everything else:
 
 A run directory with no `report.json` does not count as a run. That is a run
 that died before producing evidence, which is the condition being alerted on.
+A `harness_error` run does not count either: it wrote a report but could not
+check the stores. On 2026-11-29 two of them, on an overloaded host, read as the
+watch being alive (LAC-9166).
 
 With `--notify` it Slack-DMs the line, at most once per gap. The key is pinned
 to the last good run, so it does not move while a gap lasts and does move once
