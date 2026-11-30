@@ -5,11 +5,10 @@ import { constructMetadata } from "@/config/metadata";
 import { siteConfig } from "@/config/site-config";
 import { WaitlistFAQ } from "./_components/waitlist-faq";
 import { WaitlistHero } from "./_components/waitlist-hero";
-import { WaitlistSocialProof } from "./_components/waitlist-social-proof";
 
 export const metadata: Metadata = constructMetadata({
   title: "Join the Waitlist",
-  description: `Get early access to ${siteConfig.name}, the Next.js starter that saves weeks of setup time. Join developers who are tired of rebuilding auth, payments, and databases from scratch.`,
+  description: `Join the ${siteConfig.name} waitlist and hear about new releases first.`,
 });
 
 export default function WaitlistPage() {
@@ -17,7 +16,6 @@ export default function WaitlistPage() {
     <div className="min-h-screen">
       <WaitlistHero />
       <Suspense fallback={<SuspenseFallback />}>
-        <WaitlistSocialProof />
         <WaitlistFAQ />
       </Suspense>
     </div>

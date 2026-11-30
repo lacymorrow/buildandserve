@@ -49,7 +49,7 @@ export function WaitlistForm() {
           interests: "",
         });
         toast.success("You're officially on the list! 🎉", {
-          description: "We'll send you updates and early access when it's ready.",
+          description: "We'll send you updates as the project progresses.",
         });
       } else {
         console.error("Error adding to waitlist:", result.error);
@@ -89,19 +89,18 @@ export function WaitlistForm() {
                     Welcome to the club! 🚀
                   </h3>
                   <p className="mb-8 text-lg text-green-700 dark:text-green-300">
-                    You&apos;re now part of an exclusive group of developers who are tired of
-                    building the same things over and over. We&apos;ll keep you updated on our
-                    progress and give you first access when we launch.
+                    You&apos;re on the list. We&apos;ll keep you posted on progress and let you know
+                    as soon as there&apos;s something to try.
                   </p>
                   <div className="grid gap-6 sm:grid-cols-2">
                     <div className="flex items-center gap-3 rounded-lg bg-green-50 p-4 dark:bg-green-900/10">
                       <Gift className="h-6 w-6 text-green-600 dark:text-green-400" />
                       <div>
                         <div className="font-semibold text-green-900 dark:text-green-100">
-                          50% OFF Forever
+                          Launch Updates
                         </div>
                         <div className="text-sm text-green-700 dark:text-green-300">
-                          Early access pricing locked in
+                          Progress straight to your inbox
                         </div>
                       </div>
                     </div>

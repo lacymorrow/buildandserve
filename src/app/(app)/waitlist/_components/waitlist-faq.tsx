@@ -22,17 +22,16 @@ const faqs = [
   {
     question: "How much time will this save me?",
     answer:
-      "Beta testers report 2-4 weeks saved on average. Authentication alone usually takes a week if done right. Add payments, email templates, database setup, deployment configs... One founder launched their MVP in 4 days instead of 2 months.",
+      "It depends on your stack and how much of it you would otherwise wire up by hand. Authentication alone is usually a multi-day job to do properly. Add payments, email templates, database setup and deployment config on top of that, and the setup you skip is substantial.",
   },
   {
-    question: "What's the early access pricing?",
-    answer:
-      "50% off the regular price for early access members, locked in forever. Think 'reasonable for an indie developer, cheap for a team.' Way less than you'd pay a contractor to build this from scratch.",
+    question: "What does it cost?",
+    answer: "See the pricing page for current pricing. There is no separate waitlist price.",
   },
   {
     question: "When will this be available?",
     answer:
-      "March 2025. We're making sure everything works in production rather than rushing to meet a deadline. Better to launch right than launch fast.",
+      "No fixed date. We would rather get it right in production than ship to a deadline. Join the list and you will hear from us when there is something to try.",
   },
 ];
 

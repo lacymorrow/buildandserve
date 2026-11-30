@@ -1,4 +1,4 @@
-import { Clock, Users, Zap } from "lucide-react";
+import { Users } from "lucide-react";
 import { getWaitlistStats } from "@/server/services/waitlist-service";
 
 export async function WaitlistStats() {
@@ -11,18 +11,6 @@ export async function WaitlistStats() {
         <span>
           <strong className="tabular-nums">{stats.total.toLocaleString()}</strong> developers
           waiting
-        </span>
-      </div>
-      <div className="flex items-center gap-2">
-        <Clock className="h-4 w-4 text-primary" />
-        <span>
-          Launch in <strong>Q1 2025</strong>
-        </span>
-      </div>
-      <div className="flex items-center gap-2">
-        <Zap className="h-4 w-4 text-primary" />
-        <span>
-          <strong>10x</strong> faster development
         </span>
       </div>
     </div>

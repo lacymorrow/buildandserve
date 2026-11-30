@@ -1,9 +1,8 @@
 "use client";
 
-import { ArrowRight, CheckCircle2, Sparkles, Zap } from "lucide-react";
+import { ArrowRight, CheckCircle2, Zap } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { addToWaitlistSimple } from "@/server/actions/waitlist-actions";
@@ -23,7 +22,7 @@ export function WaitlistHero() {
         setStatus("success");
         setEmail("");
         toast.success("Welcome aboard! 🚀", {
-          description: "You're now on the exclusive early access list. We'll be in touch soon!",
+          description: "You're on the list. We'll be in touch when there's news.",
         });
       } else {
         console.error("Error adding to waitlist:", result.error);
@@ -64,17 +63,6 @@ export function WaitlistHero() {
 
       <div className="relative z-10 container px-4 text-center md:px-6">
         <div className="mx-auto max-w-4xl">
-          {/* Launch Badge */}
-          <div className="mb-8 flex justify-center">
-            <Badge
-              variant="outline"
-              className="border-violet-200 bg-white/90 px-4 py-2 text-sm font-medium text-violet-700 backdrop-blur-xs dark:border-violet-800 dark:bg-slate-900/90 dark:text-violet-300"
-            >
-              <Sparkles className="mr-2 h-3.5 w-3.5" />
-              50% OFF Early Access • March 2025
-            </Badge>
-          </div>
-
           {/* Main Headline */}
           <h1 className="mb-6 text-5xl font-bold tracking-tight text-balance md:text-6xl lg:text-7xl">
             <span className="block bg-linear-to-r from-violet-600 via-purple-600 to-blue-600 bg-clip-text text-transparent">
@@ -101,10 +89,6 @@ export function WaitlistHero() {
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 text-green-500" />
               <span>Production-ready code</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-green-500" />
-              <span>1,200+ developers waiting</span>
             </div>
           </div>
 
@@ -141,14 +125,8 @@ export function WaitlistHero() {
               </div>
             </form>
             <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
-              Join 1,200+ developers. No spam, ever. Unsubscribe anytime.
+              No spam, ever. Unsubscribe anytime.
             </p>
-          </div>
-
-          {/* Trust Signal */}
-          <div className="flex items-center justify-center gap-2 text-sm text-slate-500 dark:text-slate-400">
-            <div className="h-2 w-2 animate-pulse rounded-full bg-green-500" />
-            <span>Built by developers who&apos;ve shipped 100+ products</span>
           </div>
         </div>
       </div>

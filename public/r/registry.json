@@ -1568,7 +1568,7 @@
       "name": "waitlist",
       "type": "registry:block",
       "title": "Waitlist",
-      "description": "Pre-launch waitlist with signup form, hero section, social proof, FAQ, database storage, and Resend email notifications.",
+      "description": "Pre-launch waitlist with signup form, hero section, FAQ, database storage, and Resend email notifications.",
       "categories": ["shipkit", "waitlist"],
       "dependencies": ["zod@3.25.76", "lucide-react@0.564.0"],
       "registryDependencies": [
@@ -1614,11 +1614,6 @@
           "target": "~/src/app/(app)/waitlist/_components/waitlist-stats.tsx"
         },
         {
-          "path": "src/app/(app)/waitlist/_components/waitlist-social-proof.tsx",
-          "type": "registry:component",
-          "target": "~/src/app/(app)/waitlist/_components/waitlist-social-proof.tsx"
-        },
-        {
           "path": "src/server/actions/waitlist-actions.ts",
           "type": "registry:lib",
           "target": "~/src/server/actions/waitlist-actions.ts"
@@ -1633,7 +1628,7 @@
         "DATABASE_URL": "",
         "RESEND_API_KEY": ""
       },
-      "docs": "Pre-launch waitlist page with email signup, social proof, and FAQ. Requires a database (`DATABASE_URL`) for storing entries. Optionally set `RESEND_API_KEY` for confirmation emails."
+      "docs": "Pre-launch waitlist page with email signup and FAQ. Requires a database (`DATABASE_URL`) for storing entries. Optionally set `RESEND_API_KEY` for confirmation emails."
     },
     {
       "name": "admin",
