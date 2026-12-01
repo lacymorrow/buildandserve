@@ -96,7 +96,7 @@ const filesToRemove = [
   "src/app/webhooks",
 
   // Components and UI
-  "src/components/modules/builder",
+  "src/lib/builder-io/components",
   "src/components/footers/extended-footer.tsx",
   "src/components/forms/contact-form.tsx",
   "src/components/forms/feedback-popover.tsx",
@@ -155,7 +155,7 @@ const dirsToRemove = [
   "src/app/mdx",
   "src/app/ui",
   "src/app/webhooks",
-  "src/components/modules/builder",
+  "src/lib/builder-io/components",
   "src/components/ui",
   "src/content",
   "src/registry",

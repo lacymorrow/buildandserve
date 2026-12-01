@@ -3,6 +3,7 @@ import { resend } from "@/lib/resend";
 import { generateFeedbackMailto } from "@/lib/utils/email-utils";
 import { db } from "@/server/db";
 import { feedback } from "@/server/db/schema";
+import { isFeatureEnabled } from "@/server/feature-guard";
 import { sendFeedbackEmail } from "@/server/services/resend-service";
 
 export interface CreateFeedbackInput {
@@ -64,8 +65,10 @@ export const createFeedback = async (
 
     // Try to send email notification if not skipped
     if (!options?.skipEmail) {
-      if (!resend) {
-        // Resend not configured - require email fallback
+      if (!resend || !isFeatureEnabled("RESEND")) {
+        // Resend unconfigured or turned off with DISABLE_RESEND. Both mean the
+        // same thing to the caller, so take the designed fallback rather than
+        // refusing: the row is still written and the user gets a mailto link.
         return {
           success: true,
           requiresEmailFallback: true,

@@ -1,7 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import Stripe from "stripe";
 import { env } from "@/env";
 import { logger } from "@/lib/logger";
+import { parsePaymentMetadata, rowGrantsEntitlement } from "@/lib/payments/entitlement";
 import { db } from "@/server/db";
 import { payments, users } from "@/server/db/schema";
 import type {
@@ -165,19 +166,25 @@ export const getStripePaymentStatus = async (userId: string): Promise<boolean> =
   logger.debug("Checking Stripe payment status for user", { userId });
 
   try {
-    // First check the database for existing payment records
-    const payment = await db?.query.payments.findFirst({
-      where: eq(payments.userId, userId),
+    // Every Stripe row for this user, then the shared entitlement gate per row.
+    // findFirst on userId alone returned an arbitrary row (possibly another
+    // processor's) and never looked at metadata, so a test-mode or cancelled
+    // row could not be told apart from a live one (LAC-8782).
+    const stripePayments = await db?.query.payments.findMany({
+      where: and(eq(payments.userId, userId), eq(payments.processor, "stripe")),
       columns: {
         id: true,
-        processor: true,
         status: true,
+        metadata: true,
       },
     });
 
-    // If we have a payment record with Stripe as the processor, return true
-    if (payment?.processor === "stripe" && payment.status === "completed") {
-      logger.debug("Found completed Stripe payment in database", { userId });
+    if (
+      stripePayments?.some((payment) =>
+        rowGrantsEntitlement(payment.status, parsePaymentMetadata(payment.metadata))
+      )
+    ) {
+      logger.debug("Found entitling Stripe payment in database", { userId });
       return true;
     }
 
@@ -217,8 +224,11 @@ export const getStripePaymentStatus = async (userId: string): Promise<boolean> =
       limit: 10,
     });
 
+    // A subscription renewal is a succeeded intent with an invoice. It must not
+    // outlive the subscription, so only invoice-less intents (one-time
+    // purchases) count here; live subscriptions are checked just below.
     const hasSuccessfulPayment = paymentIntents.data.some(
-      (payment) => payment.status === "succeeded"
+      (payment) => payment.status === "succeeded" && !(payment as { invoice?: unknown }).invoice
     );
 
     // Check for active subscriptions

@@ -6,11 +6,26 @@ import { routes } from "@/config/routes";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { accounts, users } from "@/server/db/schema";
+import { FEATURE_DISABLED_MESSAGE, withFeature } from "@/server/feature-guard";
 
+/*
+ * No `githubUsername` here, deliberately (LAC-5745).
+ *
+ * This is a `"use server"` export, so it is a public HTTP endpoint that writes
+ * the caller's own row. The column it used to accept is the grantee for a
+ * private-repo collaborator invite, and nothing here could prove the caller
+ * controlled the GitHub account they named: one paying user could set it to any
+ * login and have that account invited to the paid product's source, repeatedly,
+ * and the invite outlives the column so reverting the row does not undo it.
+ *
+ * `users.githubUsername` is written by the OAuth sign-in callback only, from the
+ * provider profile, which is the only thing that proves control. The profile
+ * form never sent this field (`settings/profile/page.tsx` sends name and bio),
+ * so dropping it changes no UI.
+ */
 interface ProfileData {
   name: string;
   bio?: string;
-  githubUsername?: string;
   metadata?: {
     location?: string;
     website?: string;
@@ -42,7 +57,6 @@ export async function updateProfile(data: ProfileData) {
       .set({
         name: data.name,
         bio: data.bio,
-        githubUsername: data.githubUsername,
         metadata: data.metadata ? JSON.stringify(data.metadata) : null,
         updatedAt: new Date(),
       })
@@ -139,14 +153,12 @@ export async function disconnectAccount(
       ?.delete(accounts)
       .where(and(eq(accounts.userId, session.user.id), eq(accounts.provider, provider)));
 
-    // Update the session directly
-    const { update } = await import("@/server/auth");
-    await update({
-      user: {
-        // Explicitly set accounts to simulate removal
-        accounts: (session.user.accounts ?? []).filter((account) => account.provider !== provider),
-      },
-    });
+    /*
+     * No session write. Linked accounts are read from the database on every
+     * session resolution (see the `session` callback in `auth.config.ts`), so
+     * the deletion above is already reflected on the next read. Pushing a list
+     * through `update()` is what let a client forge one (LAC-5034).
+     */
 
     revalidatePath(routes.settings.index);
     return {
@@ -166,42 +178,46 @@ export async function disconnectAccount(
  * Records that a user attempted to connect their Vercel account
  * This allows the onboarding flow to continue even if the actual connection fails
  */
-export async function markVercelConnectionAttempt() {
-  try {
-    const session = await auth();
+export const markVercelConnectionAttempt = withFeature(
+  "VERCEL_INTEGRATION",
+  () => ({ success: false, error: FEATURE_DISABLED_MESSAGE }),
+  async () => {
+    try {
+      const session = await auth();
 
-    if (!session?.user?.id) {
+      if (!session?.user?.id) {
+        return {
+          success: false,
+          error: "You must be logged in to perform this action",
+        };
+      }
+
+      // Update the database to record the connection attempt
+      if (!db) {
+        return {
+          success: false,
+          error: "Database not available",
+        };
+      }
+
+      await db
+        .update(users)
+        .set({
+          vercelConnectionAttemptedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, session.user.id));
+
+      return {
+        success: true,
+        message: "Vercel connection attempt recorded",
+      };
+    } catch (error) {
+      console.error("Error marking Vercel connection attempt:", error);
       return {
         success: false,
-        error: "You must be logged in to perform this action",
+        error: "Failed to record connection attempt",
       };
     }
-
-    // Update the database to record the connection attempt
-    if (!db) {
-      return {
-        success: false,
-        error: "Database not available",
-      };
-    }
-
-    await db
-      .update(users)
-      .set({
-        vercelConnectionAttemptedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, session.user.id));
-
-    return {
-      success: true,
-      message: "Vercel connection attempt recorded",
-    };
-  } catch (error) {
-    console.error("Error marking Vercel connection attempt:", error);
-    return {
-      success: false,
-      error: "Failed to record connection attempt",
-    };
   }
-}
+);

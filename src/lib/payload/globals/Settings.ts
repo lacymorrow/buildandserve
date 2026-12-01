@@ -1,4 +1,5 @@
 import type { GlobalConfig } from "payload";
+import { adminsOnly, anyone } from "../access";
 
 export interface SettingsGlobal {
   seedCompleted: boolean;
@@ -15,7 +16,9 @@ export interface SettingsGlobal {
 export const Settings: GlobalConfig = {
   slug: "settings",
   access: {
-    read: () => true,
+    // Site title and description are rendered publicly.
+    read: anyone,
+    update: adminsOnly,
   },
   fields: [
     {

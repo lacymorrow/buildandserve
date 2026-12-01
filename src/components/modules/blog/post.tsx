@@ -37,9 +37,9 @@ export const BlogPostComponent = ({ post, children }: BlogPostProps) => {
           <BlogBadge label={post.badge} className="absolute -top-6 right-0 mb-4 md:static" />
         )}
         <Link href={`/blog/${post.slug}`} className="group">
-          <h1 className="mb-4 cursor-pointer text-xl font-bold group-hover:underline sm:text-3xl">
+          <h2 className="mb-4 cursor-pointer text-xl font-bold group-hover:underline sm:text-3xl">
             {post.title}
-          </h1>
+          </h2>
         </Link>
         {post.image && (
           <BlogImage

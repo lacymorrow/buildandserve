@@ -7,6 +7,7 @@
  */
 
 import { auth } from "@/server/auth";
+import { FEATURE_DISABLED_MESSAGE, withFeature } from "@/server/feature-guard";
 import {
   type DeploymentResult,
   deploymentService,
@@ -36,33 +37,37 @@ export interface DeploymentConfig {
 /**
  * Deploy a private repository template to user's GitHub and Vercel accounts
  */
-export async function deployPrivateRepository(config: DeploymentConfig): Promise<DeploymentResult> {
-  // Get userId from config or auth
-  let userId = config.userId;
+export const deployPrivateRepository = withFeature(
+  "VERCEL_INTEGRATION",
+  (): DeploymentResult => ({ success: false, error: FEATURE_DISABLED_MESSAGE }),
+  async (config: DeploymentConfig): Promise<DeploymentResult> => {
+    // Get userId from config or auth
+    let userId = config.userId;
 
-  if (!userId) {
-    const session = await auth();
-    if (!session?.user?.id) {
-      return {
-        success: false,
-        error: "Authentication required. Please log in to continue.",
-      };
+    if (!userId) {
+      const session = await auth();
+      if (!session?.user?.id) {
+        return {
+          success: false,
+          error: "Authentication required. Please log in to continue.",
+        };
+      }
+      userId = session.user.id;
     }
-    userId = session.user.id;
+
+    // Map old config format to new service format
+    const serviceConfig: ServiceDeploymentConfig = {
+      templateRepo: config.templateRepo,
+      projectName: config.projectName ?? config.newRepoName ?? "",
+      description: config.description,
+      environmentVariables: config.environmentVariables,
+      domains: config.domains,
+      includeAllBranches: config.includeAllBranches,
+      githubToken: config.githubToken,
+      deploymentId: config.deploymentId,
+      userId,
+    };
+
+    return deploymentService.deployPrivateRepository(serviceConfig);
   }
-
-  // Map old config format to new service format
-  const serviceConfig: ServiceDeploymentConfig = {
-    templateRepo: config.templateRepo,
-    projectName: config.projectName ?? config.newRepoName ?? "",
-    description: config.description,
-    environmentVariables: config.environmentVariables,
-    domains: config.domains,
-    includeAllBranches: config.includeAllBranches,
-    githubToken: config.githubToken,
-    deploymentId: config.deploymentId,
-    userId,
-  };
-
-  return deploymentService.deployPrivateRepository(serviceConfig);
-}
+);

@@ -2,11 +2,16 @@
  * Characterization tests for payment-service against the live Testcontainers
  * DB. The provider-side paths (Lemon Squeezy / Stripe / Polar) aren't
  * configured in the test env, so this suite focuses on the DB layer:
- * persistence, idempotency, metadata fallbacks, and the joins that plan
- * 007 (N+1 refactor) will rewrite.
+ * persistence, idempotency, metadata fallbacks, and the in-memory joins.
  *
- * These tests are the SPEC for plans 002 / 004 / 007 — when those land,
- * change a test in the same PR; never silently delete one.
+ * These tests are the SPEC for plans 002 / 004 — when those land, change a
+ * test in the same PR; never silently delete one. Plan 007 (N+1 refactor)
+ * landed in LAC-2365; its per-row-scan characterization was removed there,
+ * as that test's own comment instructed. Unit-tier coverage for the Map
+ * indexes lives in tests/unit/server/services/payment-service.test.ts.
+ *
+ * LAC-4805 added the entitlement-forgery suite below: the metadata-blob
+ * match and the missing status check are both regression-tested now.
  *
  * Not covered here (deferred to Phase 4.3):
  *   - LemonSqueezy custom_data.user_id IDOR (plan 002)
@@ -269,7 +274,10 @@ describe("paymentService.hasUserPurchasedProduct — DB branch", () => {
     expect(ok).toBe(true);
   });
 
-  it("matches via metadata.productName substring", async () => {
+  // Was "matches via metadata.productName substring". LAC-4805 removed name
+  // matching from the entitlement read path: a short id matching the middle of
+  // an unrelated product name granted access, and no caller passes a name.
+  it("does NOT match a substring of metadata.productName", async () => {
     await seedUser({ id: "user-pp-3", email: "pp3@shipkit.test" });
     await paymentService.createPayment({
       userId: "user-pp-3",
@@ -282,7 +290,7 @@ describe("paymentService.hasUserPurchasedProduct — DB branch", () => {
       userId: "user-pp-3",
       productId: "Pro Bundle",
     });
-    expect(ok).toBe(true);
+    expect(ok).toBe(false);
   });
 
   it("returns false on malformed metadata (catches JSON.parse error per row)", async () => {
@@ -303,6 +311,161 @@ describe("paymentService.hasUserPurchasedProduct — DB branch", () => {
       productId: "anything",
     });
     expect(ok).toBe(false);
+  });
+});
+
+/**
+ * LAC-4805 regression suite. Entitlement used to be forgeable two ways:
+ * `JSON.stringify(metadata).includes(variantId)` matched the attacker-supplied
+ * custom_data blob, and neither read path looked at payment.status, so a
+ * refunded order kept granting access forever.
+ */
+describe("entitlement reads are status-aware and blob-proof (LAC-4805)", () => {
+  it("does NOT grant a variant found only inside attacker-supplied custom_data", async () => {
+    await seedUser({ id: "user-forge-1", email: "forge1@shipkit.test" });
+    await paymentService.createPayment({
+      userId: "user-forge-1",
+      orderId: "ORDER-FORGE-CUSTOM",
+      amount: 100,
+      status: "completed",
+      // Bought the cheap variant, asked for the premium one in custom data.
+      metadata: {
+        variant_id: "100",
+        custom_data: { x: "411883" },
+      },
+    });
+
+    const ok = await paymentService.hasUserPurchasedVariant({
+      userId: "user-forge-1",
+      variantId: "411883",
+    });
+    expect(ok).toBe(false);
+  });
+
+  it("does NOT grant a variant found only in a nested metadata blob", async () => {
+    await seedUser({ id: "user-forge-2", email: "forge2@shipkit.test" });
+    await paymentService.createPayment({
+      userId: "user-forge-2",
+      orderId: "ORDER-FORGE-BLOB",
+      amount: 100,
+      status: "completed",
+      metadata: { searchParams: { variant_id: "411883" } },
+    });
+
+    const ok = await paymentService.hasUserPurchasedVariant({
+      userId: "user-forge-2",
+      variantId: "411883",
+    });
+    expect(ok).toBe(false);
+  });
+
+  it("does NOT grant a variant on a refunded payment", async () => {
+    await seedUser({ id: "user-refund-1", email: "refund1@shipkit.test" });
+    await paymentService.createPayment({
+      userId: "user-refund-1",
+      orderId: "ORDER-REFUNDED",
+      amount: 100,
+      status: "refunded",
+      metadata: { variant_id: "411883" },
+    });
+
+    const ok = await paymentService.hasUserPurchasedVariant({
+      userId: "user-refund-1",
+      variantId: "411883",
+    });
+    expect(ok).toBe(false);
+  });
+
+  it("does NOT grant a product on a refunded payment", async () => {
+    await seedUser({ id: "user-refund-2", email: "refund2@shipkit.test" });
+    await paymentService.createPayment({
+      userId: "user-refund-2",
+      orderId: "ORDER-REFUNDED-PROD",
+      amount: 100,
+      status: "refunded",
+      metadata: { product_id: "prod-42" },
+    });
+
+    const ok = await paymentService.hasUserPurchasedProduct({
+      userId: "user-refund-2",
+      productId: "prod-42",
+    });
+    expect(ok).toBe(false);
+  });
+
+  it("does NOT grant on a pending or cancelled payment", async () => {
+    await seedUser({ id: "user-pending-1", email: "pending1@shipkit.test" });
+    await paymentService.createPayment({
+      userId: "user-pending-1",
+      orderId: "ORDER-PENDING",
+      amount: 100,
+      status: "pending",
+      metadata: { variant_id: "411883" },
+    });
+    await paymentService.createPayment({
+      userId: "user-pending-1",
+      orderId: "ORDER-CANCELLED",
+      amount: 100,
+      status: "cancelled",
+      metadata: { variant_id: "411884" },
+    });
+
+    expect(
+      await paymentService.hasUserPurchasedVariant({
+        userId: "user-pending-1",
+        variantId: "411883",
+      })
+    ).toBe(false);
+    expect(
+      await paymentService.hasUserPurchasedVariant({
+        userId: "user-pending-1",
+        variantId: "411884",
+      })
+    ).toBe(false);
+  });
+
+  it("still grants on the statuses the verified write paths actually use", async () => {
+    await seedUser({ id: "user-grant-1", email: "grant1@shipkit.test" });
+    // What the webhook and the provider imports write.
+    await paymentService.createPayment({
+      userId: "user-grant-1",
+      orderId: "ORDER-COMPLETED",
+      amount: 100,
+      status: "completed",
+      metadata: { variant_id: 411883, product_id: 55 },
+    });
+
+    expect(
+      await paymentService.hasUserPurchasedVariant({
+        userId: "user-grant-1",
+        variantId: "411883",
+      })
+    ).toBe(true);
+    expect(
+      await paymentService.hasUserPurchasedProduct({
+        userId: "user-grant-1",
+        productId: "55",
+      })
+    ).toBe(true);
+  });
+
+  it("does NOT grant another user's paid variant", async () => {
+    await seedUser({ id: "user-owner", email: "owner@shipkit.test" });
+    await seedUser({ id: "user-freeloader", email: "freeloader@shipkit.test" });
+    await paymentService.createPayment({
+      userId: "user-owner",
+      orderId: "ORDER-OWNED",
+      amount: 100,
+      status: "completed",
+      metadata: { variant_id: "411883" },
+    });
+
+    expect(
+      await paymentService.hasUserPurchasedVariant({
+        userId: "user-freeloader",
+        variantId: "411883",
+      })
+    ).toBe(false);
   });
 });
 
@@ -422,31 +585,6 @@ describe("paymentService.getPaymentsWithUsers — DB-only branch (no providers)"
     const result = await paymentService.getPaymentsWithUsers();
     expect(result[0]?.orderId).toBe("ORDER-SORT-NEW");
     expect(result[1]?.orderId).toBe("ORDER-SORT-OLD");
-  });
-
-  it("DOCUMENTS N+1: scans every payment with a JS Array.find against allUsers — replaced by SQL JOIN in plan 007", async () => {
-    // This test pins the current behavior: `getPaymentsWithUsers` selects
-    // all users + all payments and joins in memory with allUsers.find().
-    // Plan 007 replaces this with a SQL JOIN. When that lands, this test
-    // is still valid (output unchanged) but should be DELETED in the
-    // same PR to avoid documenting an obsolete characterization.
-    await seedUser({ id: "u1", email: "u1@shipkit.test" });
-    await seedUser({ id: "u2", email: "u2@shipkit.test" });
-    await paymentService.createPayment({
-      userId: "u1",
-      orderId: "ORDER-N1-A",
-      amount: 100,
-      status: "paid",
-    });
-    await paymentService.createPayment({
-      userId: "u2",
-      orderId: "ORDER-N1-B",
-      amount: 200,
-      status: "paid",
-    });
-
-    const result = await paymentService.getPaymentsWithUsers();
-    expect(result.map((r) => r.userEmail).sort()).toEqual(["u1@shipkit.test", "u2@shipkit.test"]);
   });
 });
 

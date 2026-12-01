@@ -22,6 +22,7 @@ import {
   varchar,
 } from "@payloadcms/db-postgres/drizzle/pg-core";
 export const db_schema = pgSchema("payload");
+export const enum_users_role = db_schema.enum("enum_users_role", ["user", "admin"]);
 export const enum_pages_blocks_hero_style = db_schema.enum("enum_pages_blocks_hero_style", [
   "default",
   "centered",
@@ -122,6 +123,7 @@ export const users = db_schema.table(
   "users",
   {
     id: serial("id").primaryKey(),
+    role: enum_users_role("role"),
     updatedAt: timestamp("updated_at", {
       mode: "string",
       withTimezone: true,
@@ -1036,6 +1038,7 @@ export const relations_settings = relations(settings, () => ({}));
 
 type DatabaseSchema = {
   db_schema: typeof db_schema;
+  enum_users_role: typeof enum_users_role;
   enum_pages_blocks_hero_style: typeof enum_pages_blocks_hero_style;
   enum_pages_blocks_content_width: typeof enum_pages_blocks_content_width;
   enum_pages_blocks_content_background: typeof enum_pages_blocks_content_background;

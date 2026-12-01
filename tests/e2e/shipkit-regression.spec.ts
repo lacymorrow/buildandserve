@@ -8,8 +8,7 @@
  */
 import { expect, test } from "@playwright/test";
 
-const CHECKOUT_URL =
-  "https://shipkit.lemonsqueezy.com/checkout/buy/20b5b59e-b4c4-43b0-9979-545f90c76f28";
+const CHECKOUT_URL = "https://shipkit.io/pricing";
 
 // /docs is a Fumadocs route that 404s in dev for unknown reasons; tracked
 // as task #24 (e2e follow-ups). When fixed, add it back to this list.
@@ -32,7 +31,7 @@ test.describe("Marketing pages return a non-5xx", () => {
 });
 
 test.describe("Checkout link is reachable", () => {
-  test("LemonSqueezy checkout URL returns 200 (not 403/404)", async ({ request }) => {
+  test("checkout URL returns 200 (not 403/404)", async ({ request }) => {
     // HEAD first to avoid downloading HTML; fall back to GET if HEAD isn't allowed
     let response = await request.fetch(CHECKOUT_URL, { method: "HEAD" });
     if (response.status() === 405 || response.status() === 403) {
@@ -47,15 +46,15 @@ test.describe("Checkout link is reachable", () => {
   test("pricing page contains a valid checkout link", async ({ page }) => {
     await page.goto("/pricing");
 
-    // The buy link should exist and point to the LemonSqueezy checkout URL
-    const buyLink = page.locator('a[href*="lemonsqueezy.com/checkout/buy/"]').first();
-    await expect(buyLink, "No LemonSqueezy buy link found on /pricing").toBeVisible({
+    // The buy link should exist and point to the shipkit.io pricing page
+    const buyLink = page.locator('a[href*="shipkit.io/pricing"]').first();
+    await expect(buyLink, "No buy link found on /pricing").toBeVisible({
       timeout: 15000,
     });
 
     const href = await buyLink.getAttribute("href");
     expect(href, "Buy link href is empty").toBeTruthy();
-    expect(href, "Buy link is not pointing to checkout endpoint").toContain("/checkout/buy/");
+    expect(href, "Buy link is not pointing to the pricing page").toContain("shipkit.io/pricing");
   });
 });
 

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { siteConfig } from "@/config/site-config";
 import { db } from "@/server/db";
+import { PUBLIC_USER_COLUMNS, publicUserSelect } from "@/server/db/public-user-columns";
 import { apiKeys, users } from "@/server/db/schema";
 
 export class ApiKeyService {
@@ -37,7 +38,7 @@ export class ApiKeyService {
     return db
       ?.select({
         apiKey: apiKeys,
-        user: users,
+        user: publicUserSelect,
       })
       .from(apiKeys)
       .leftJoin(users, eq(apiKeys.userId, users.id))
@@ -54,7 +55,7 @@ export class ApiKeyService {
       where: (apiKeys, { eq }) => eq(apiKeys.id, id),
       // Include related data to ensure we get the userId
       with: {
-        user: true,
+        user: { columns: PUBLIC_USER_COLUMNS },
         project: true,
       },
     });
@@ -115,7 +116,7 @@ export class ApiKeyService {
       (await db
         ?.select({
           apiKey: apiKeys,
-          user: users,
+          user: publicUserSelect,
         })
         .from(apiKeys)
         .leftJoin(users, eq(apiKeys.userId, users.id))

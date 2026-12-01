@@ -251,8 +251,7 @@ async function main() {
     "\n\tstore: {" +
     tsLine("\t\t", "id", projectSlug) +
     "\n\t\tproducts: {" +
-    "\n\t\t\t// LemonSqueezy Checkout URLs use Variant IDs (not Product IDs)" +
-    "\n\t\t\t// Format: variant UUID from LemonSqueezy dashboard" +
+    "\n\t\t\t// Variant ids of the product, matched against payment rows" +
     '\n\t\t\t"' +
     projectSlug +
     '": "",' +

@@ -1,6 +1,7 @@
 /**
  * Payment provider types
  */
+/** Includes `"lemonsqueezy"`: rows written before that integration was removed keep this processor value. */
 export type PaymentProcessor = "lemonsqueezy" | "polar" | "stripe";
 
 /**

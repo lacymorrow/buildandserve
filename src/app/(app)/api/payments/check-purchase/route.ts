@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const productId = searchParams.get("productId");
     const variantId = searchParams.get("variantId");
-    const provider = searchParams.get("provider") as "lemonsqueezy" | "polar" | undefined;
+    const provider = searchParams.get("provider") as "polar" | "stripe" | undefined;
 
     if (!productId && !variantId) {
       return NextResponse.json(

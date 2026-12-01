@@ -82,31 +82,19 @@ async function syncDatabase() {
       process.exit(1);
     }
 
-    // 1. Generate migrations if no SKIP_MIGRATIONS
-    if (process.env.SKIP_MIGRATIONS !== "true") {
+    // 1. Generating migrations is a development step: the committed history in
+    // src/migrations is what runs here. Opt in with GENERATE_MIGRATIONS=true.
+    if (process.env.GENERATE_MIGRATIONS === "true" && process.env.SKIP_MIGRATIONS !== "true") {
       await generateMigrations();
     }
 
     // 2. Run Drizzle migrations
     console.log("📦 Running Drizzle migrations...");
-    try {
-      await migrate(db, {
-        migrationsFolder: path.join(process.cwd(), "src/migrations"),
-      });
-      console.log("✅ Drizzle migrations completed");
-    } catch (error) {
-      // Check if the error is about existing types or schemas
-      if (
-        error instanceof Error &&
-        (error.message.includes("already exists") ||
-          error.message.includes("schema") ||
-          error.message.includes("type"))
-      ) {
-        console.warn("⚠️ Some database objects already exist, continuing...");
-      } else {
-        throw error;
-      }
-    }
+    // The migrations are idempotent, so any failure here is real. Do not swallow it.
+    await migrate(db, {
+      migrationsFolder: path.join(process.cwd(), "src/migrations"),
+    });
+    console.log("✅ Drizzle migrations completed");
 
     // 3. Run Payload migrations using CLI
     await runPayloadMigrations();

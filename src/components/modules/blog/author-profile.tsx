@@ -99,7 +99,7 @@ export const AuthorProfile = ({
 
           <div className="min-w-0 flex-1">
             <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center">
-              <h1 className="truncate text-2xl font-bold">{displayName}</h1>
+              <h2 className="truncate text-2xl font-bold">{displayName}</h2>
               {author.isActive !== false && (
                 <Badge variant="secondary" className="w-fit">
                   Active

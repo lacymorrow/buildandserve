@@ -3,12 +3,11 @@ import { stat } from "node:fs/promises";
 import { type NextRequest, NextResponse } from "next/server";
 import { routes } from "@/config/routes";
 import { siteConfig } from "@/config/site-config";
-import { getOrdersByEmail } from "@/lib/lemonsqueezy/lemonsqueezy";
 import { logger } from "@/lib/logger";
 import { auth } from "@/server/auth";
 import { isAdmin } from "@/server/services/admin-service";
 import { getLatestReleaseFile } from "@/server/services/github/github-download-service";
-import { PaymentService } from "@/server/services/payment-service";
+import { hasPurchasedShipkit, orderGrantsShipkit } from "@/server/services/shipkit-entitlement";
 
 /**
  * Route handler for file downloads.
@@ -29,17 +28,12 @@ export async function GET(request: NextRequest) {
   }
 
   if (email && orderId) {
-    // Verify purchase by order ID (for direct download links from emails)
-    const orders = await getOrdersByEmail(email);
-    const order = orders?.find((order) => order.attributes.identifier === orderId);
-
-    if (!order) {
-      logger.warn("Invalid order");
-      return NextResponse.redirect(new URL(routes.auth.signIn, siteConfig.url));
-    }
-
-    if (order.attributes.status !== "paid") {
-      logger.warn("Order is not paid");
+    // The link from a Lemon Squeezy receipt. Answered from our payment rows,
+    // not the Lemon Squeezy API, which shuts down on 31 March 2027. The row
+    // guard keeps test-mode orders out, since email + order id is the whole
+    // proof here (LAC-4890).
+    if (!(await orderGrantsShipkit(email, orderId))) {
+      logger.warn("No paid ShipKit order for download link", { orderId });
       return NextResponse.redirect(new URL(routes.auth.signIn, siteConfig.url));
     }
   } else if (!session?.user?.id) {
@@ -51,12 +45,8 @@ export async function GET(request: NextRequest) {
     const userEmail = session.user.email || "";
 
     const [isUserAdmin, hasPurchased] = await Promise.all([
-      isAdmin({ email: userEmail }),
-      PaymentService.hasUserPurchasedVariant({
-        userId,
-        variantId: siteConfig.store.products.shipkit ?? "",
-        provider: "lemonsqueezy",
-      }),
+      isAdmin({ email: userEmail, userId }),
+      hasPurchasedShipkit(userId),
     ]);
 
     if (!isUserAdmin && !hasPurchased) {

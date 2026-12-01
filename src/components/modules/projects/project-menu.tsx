@@ -2,7 +2,6 @@
 
 import { DotsHorizontalIcon, Pencil2Icon, TrashIcon } from "@radix-ui/react-icons";
 import { useRouter } from "next/navigation";
-import { useSession } from "@/lib/auth/use-session";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -27,7 +26,6 @@ interface ProjectMenuProps {
 
 export const ProjectMenu = ({ project, teamId, deleteAction }: ProjectMenuProps) => {
   const router = useRouter();
-  const { data: session } = useSession();
 
   const handleDelete = async () => {
     try {
@@ -57,7 +55,7 @@ export const ProjectMenu = ({ project, teamId, deleteAction }: ProjectMenuProps)
         </SidebarMenuAction>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-48" align="start">
-        <ProjectDialog variant="edit" project={project} userId={session?.user?.id ?? ""}>
+        <ProjectDialog variant="edit" project={project}>
           <DropdownMenuItem className="flex items-center gap-2 px-2 py-1.5">
             <Pencil2Icon className="h-4 w-4" />
             <span className="text-sm">Rename Project</span>

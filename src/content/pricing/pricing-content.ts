@@ -26,7 +26,7 @@ export const singlePlan: PricingPlan = {
     "Next.js 16 App Router + TypeScript",
     "Auth that works out of the box (Better Auth + OAuth)",
     "Postgres + Drizzle, already migrated",
-    "LemonSqueezy payments, pre-wired",
+    "Stripe and Polar payments, pre-wired",
     "Payload CMS with admin panel",
     "Resend email with templates",
     "100+ shadcn/ui components",

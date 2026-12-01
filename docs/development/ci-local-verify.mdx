@@ -1,0 +1,217 @@
+---
+title: "CI: local verification"
+description: "GitHub Actions is gated off on this repo. bun run verify:pr runs the same checks locally and publishes the result as a commit status on the pull request."
+---
+
+# CI: local verification
+
+**Every GitHub Actions job that fires on a PR, a push, or a schedule is gated off and will not run.** `bun run verify:pr` replaced it. Four manual/on-demand workflows are deliberately left ungated and are listed under [Turning Actions back on](#turning-actions-back-on); they will still fail if you trigger them.
+
+## Why
+
+GitHub Actions billing is a permanent constraint on this account, not an open bug. The decision is no paid GitHub billing, ever. On a private repo with no paid minutes, Actions does not degrade gracefully: every job refuses to start in about three seconds with `steps=0`, so the workflow reports failure without running a single step.
+
+Measured on 2026-10-19 before this change:
+
+- Zero successful workflow runs across the previous 60 runs, on any workflow.
+- 59 of shipkit's open PRs could not go green. 172 of 262 open PRs across the account were more than 7 days old.
+- Every PR showed four or five red X's that carried no information about the code.
+
+That is worse than having no CI. A red check that is always red trains everyone to ignore checks.
+
+## The constraint that shaped the fix
+
+This repo has **no branch protection at all**. On a free plan, both endpoints refuse:
+
+```
+GET /repos/lacymorrow/shipkit/branches/main/protection  -> 403
+GET /repos/lacymorrow/shipkit/rulesets                  -> 403
+"Upgrade to GitHub Pro or make this repository public to enable this feature."
+```
+
+So there are no required status checks, and there never were. Merges already happen with CI fully red.
+
+This matters because it rules out the expensive options. A self-hosted runner would produce a trustworthy, GitHub-orchestrated check, but with no branch protection that check still cannot be _required_, so its enforcement value over a locally published status is zero. It would cost arbitrary PR code executing on a laptop, fork-PR gating discipline, and checks that hang _pending_ whenever the machine is asleep. Paying a real security cost for zero enforcement gain is a bad trade.
+
+Making the repo public would make minutes free, but shipkit is the premium paid product. That is permanently unavailable here, independent of any secret-scrubbing work.
+
+So the goal is not the strongest gate. On this plan every check is advisory no matter what. The goal is **an honest signal for the least cost.**
+
+## How it works
+
+`bun run verify:pr` runs the checks locally and publishes the result to the PR head commit through the GitHub commit Statuses API. That API needs no runner and burns no Actions minutes.
+
+```bash
+git push                      # the status binds to a pushed commit
+bun run verify:pr             # full run: build + route smoke
+bun run verify:pr --no-build  # faster; the status lists what was skipped
+```
+
+The PR then carries a `local-verify` check, plus one comment holding the full result table. The check's "Details" link points at that comment.
+
+### What it refuses to do
+
+Two guards are the difference between a real signal and theater:
+
+1. **Clean tree required.** If tracked files differ from `HEAD`, it refuses. A status naming a commit while testing uncommitted code is a lie. `--allow-dirty` overrides, and then the status and the comment both say `[dirty tree]`, so the deviation is visible rather than hidden. Harness-local `.claude/` config is exempt because it cannot affect a build.
+2. **`HEAD` must be the PR head.** If you have not pushed, it refuses rather than certifying a commit GitHub has never seen.
+
+A status is bound to one commit, so **re-run it after every push.** An older green check does not carry forward.
+
+If the run is killed partway through (session teardown, `Ctrl-C`, an OOM on a long build), an `EXIT` trap lands an `error` state saying so. A `pending` status that never resolves would be worse than a red one: it reads as "still running" forever, and waiting never fixes it. An `error` here means the run died, not that the code is bad. Re-run it.
+
+## The biome warning ratchet
+
+`biome lint .` reports ~530 findings on `main` and **zero** of them are errors, so it exits `0`. For a year that meant the `lint` gate accepted any number of new ones: the count went 509 to 531 in a month with nothing watching it. That is the "tolerated warnings become the new normal" failure mode, and the defect was never the warnings. It was that the number was free to grow.
+
+`bun run lint` now ends with `lint:ratchet`, which compares today's per-rule counts against the ones committed in `biome-baseline.json` and fails when a rule grows. Counts may drop freely. They may never rise.
+
+```bash
+bun run lint:ratchet           # the gate: compare against the baseline
+bun run lint:ratchet --write   # record today's counts as the new baseline
+```
+
+A regression names the rule, the delta, and the files **your branch touched** that hold it:
+
+```
+biome ratchet: FAIL. 1 rule(s) grew past the baseline (533 findings -> 535).
+
+  lint/suspicious/noExplicitAny: 286 -> 288 (+2)
+      2x src/lib/probe.ts  <- changed on this branch
+```
+
+That last line is the whole point. `286 -> 288` on its own is useless when 286 of them belong to someone else. Blame considers commits since `origin/main`, uncommitted edits, and untracked files, and falls back to the repo's busiest files only when your branch touched none of them.
+
+### If you lowered a count
+
+Run `bun run lint:ratchet --write` and commit `biome-baseline.json` with the change that earned it. A pass that is under the baseline says so and prints the command. Leave it un-recorded and the next branch gets to spend your cleanup on new warnings.
+
+### If a rule has to grow
+
+Raising the baseline is not the fix, and a baseline diff going the wrong way is the one thing a reviewer should stop on. Prefer a `// biome-ignore lint/rule: <reason>` on the line, which documents the exception where it lives. If a rule genuinely has to grow, say why in the PR body and run `--write`.
+
+### A toolchain bump can turn the gate red on its own
+
+Both linters ship new rules at **error** severity in their recommended presets, and both of ours float ahead of the config that configures them. This has made `bun run lint` red on `main` twice with nobody touching the code (LAC-4092):
+
+- **biome.** `package.json` pinned 2.6.3 while `biome-baseline.json` was measured under 2.5.13, and 2.6 added `correctness/noComponentHookFactories` as an error. Fourteen findings, mostly vendored shadcn components and tests. Anyone whose `node_modules` predated the pin saw a green `lint` and could not reproduce the failure, which is the worst version of this bug.
+- **eslint.** `eslint-plugin-react-hooks` is not in our `package.json` at all. It arrives through `eslint-config-next` as `^7.1.0`, and 7.x folds the React Compiler rules into `configs.recommended` at error. Fifty-one findings in 27 files.
+
+The fix in both cases is the same shape, and it is not "fix 65 findings inside the unblocking PR":
+
+1. Demote the new rule to `warn` where the preset is spread, with a comment saying which version introduced it and why the findings were not fixed here.
+2. Record the count so it cannot grow: `bun run lint:ratchet --write` for biome, and for eslint the issue body, since eslint has no baseline file.
+3. File the triage as its own issue with the per-rule counts, and promote the rule back to `error` in the PR that fixes its findings. Never promote a rule and suppress its findings.
+
+Keep `biome.json`'s `$schema` on the pinned version too. A mismatch there is itself a `deserialize` diagnostic, it counts toward the ratchet, and it is the cheapest available signal that the config and the CLI have drifted apart.
+
+### What it refuses to assume
+
+- **A truncated run is not an improvement.** Biome caps output at 20 diagnostics by default and drops the rest silently; the ticket that produced this gate was filed on an undercount. The script passes `--max-diagnostics=10000` and then checks `diagnosticsNotPrinted` is zero, because a truncated measurement would read as a repo-wide win and rewrite every count downward.
+- **A new rule is not pre-forgiven.** Anything absent from the baseline is compared against `0`, so a biome upgrade that adds a rule has to be recorded deliberately.
+- **A falling total is not a pass.** Comparison is per rule. Deleting 50 `any`s does not buy you one `<img>`.
+- **"Could not measure" is not a verdict.** A missing or unreadable baseline, or biome failing to emit JSON, exits `3` and says so in the first line. `verify.sh` renders it as a `FAIL` row, so read the log before hunting for a defect: exit `3` means the check never ran.
+
+It adds roughly 3 seconds to `bun run lint`, and it is deliberately not wired as its own `verify.sh` step. Living inside `lint` means it runs everywhere `lint` already runs, including the gated `lint` job in `ci.yml` if Actions minutes ever come back.
+
+## The registry drift check
+
+`public/r/*.json` are tracked build artifacts, and each one inlines the **full text** of every source file its registry item ships. So a stale artifact publishes stale code to everyone who runs `shadcn add` against this registry, while the repo itself looks correct, because only the published copy is behind. `public/r/auth.json` and `public/r/better-auth.json` ship authentication code, which makes the worst case a security fix that lands in source and never reaches a consumer.
+
+This is not hypothetical. 11 artifacts were drifted on `main` at once (LAC-5137), and three others shipped stale auth source before that (LAC-4784). The cause is mechanical rather than careless: a formatter pass that reorders imports in source leaves every artifact inlining the old order, and nobody rebuilds behind a formatter.
+
+Two checks cover it, and they are not redundant:
+
+| Check                                                        | Runs in                                | Cost              | Catches                                                                |
+| ------------------------------------------------------------ | -------------------------------------- | ----------------- | ---------------------------------------------------------------------- |
+| `tests/node/scripts/registry-artifacts-match-source.test.ts` | `bun run test:node`, so every `verify` | ~0.3s, no network | source edited without a rebuild, source deleted, item never built      |
+| `scripts/registry-check.sh`                                  | its own `verify.sh` step               | ~90s, needs npm   | all of the above, plus generated JSON shape and `registryDependencies` |
+
+The test is the cheap half and needs neither the network nor the generator, because the embedded `content` is the source file verbatim: staleness is a string comparison. It covers every embedded file across every artifact, which was 555 files across 41 artifacts when this landed; the test enumerates `public/r` at runtime, so the counts move with the registry and are not asserted. Keep both; the script still owns everything that requires actually running `shadcn build`.
+
+Either one failing means the same thing: run `bun run build:registry` and commit `public/r`.
+
+### The generator is deterministic, and is deliberately not pinned
+
+`build:registry` resolves `shadcn@latest` at run time, so in principle an upstream release could change the output and make the check fail on a commit nobody touched. Measured on 2026-10-21 against `origin/main`, it does not:
+
+- Two runs at the same version are byte-identical, and match the committed artifacts.
+- 3.8.x, 4.19.0, 4.21.5 and 4.22.1 all produce byte-identical output, so the output survives a major version boundary.
+
+`shadcn build` is effectively a file inliner, which is why there is nothing in its output to drift: no timestamps, no ordering that depends on the filesystem. Pinning was considered and skipped on that evidence. If this check ever flaps on an untouched commit, re-run the comparison above before debugging anything else, and pin the version if it has stopped holding.
+
+## What a green `local-verify` actually means
+
+The checks named in the PR comment passed on someone's machine, against that exact commit, with a clean tree. That is the whole claim.
+
+Read the limits honestly:
+
+- **It is self-reported.** Anyone with push access can post one by hand without running anything. The threat model that makes this acceptable: push access to this repo is the owner and the owner's agents, who are already trusted. Fork PRs cannot post a status at all because they have no token, which is the correct outcome rather than a gap.
+- **It is advisory.** With no branch protection, nothing can be required. The check tells you the work was verified. It does not stop a merge.
+- **It is not complete.** `verify.sh` prints what it did not cover, and you should read that line before trusting a pass.
+- **It inherits the machine it ran on.** This is the structural weakness of a local gate and it has no clean fix. A clean container runs the repo; your machine runs the repo plus whatever else is in the directory. Untracked and gitignored files can both _cause_ failures the repo does not have and _mask_ failures it does.
+
+  This is not hypothetical. The first run of this gate failed typecheck with 19 `TS7006` errors from `cli/dist/index.js`, a file that is untracked, gitignored, and left over from unrelated work in a shared checkout. Zero tracked files were behind any of them. The repo was fine; the machine was not. That is also why `tsconfig.json` now excludes `**/dist`: `include` globs `**/*.js`, so any build artifact sitting in the tree was being typechecked.
+
+  Practical mitigations, in order of strength: run from a clean `git worktree` for anything load-bearing, check `git status --porcelain --ignored=matching` when a failure looks unrelated to your diff, and distrust a failure whose file path you do not recognize before you distrust your own change.
+
+### Not covered locally
+
+These gated jobs needed infrastructure the script does not stand up:
+
+| Gated job              | Why not local                                     |
+| ---------------------- | ------------------------------------------------- |
+| Integration tests      | needs a real Postgres service                     |
+| Playwright e2e         | needs a browser matrix against a production build |
+| Docs link check        | needs a Holocron build                            |
+| Deployment Check smoke | replaced by `bun run smoke:prod`, see below       |
+
+Do not read a green `local-verify` as evidence that production is up. It runs before the deploy and says nothing about it. Checking production is a separate, deliberate step.
+
+## Checking production: `bun run smoke:prod`
+
+```bash
+bun run smoke:prod                                          # resolve the alias, probe / and a 404
+bun run smoke:prod -- / /pricing /blog /nope=404            # pick the routes
+bun run smoke:prod -- --url https://your-app.example.com    # probe a host directly
+```
+
+It prints a route table and exits `0` on a pass, `1` when a route is wrong, and `2` when it could not work out which URL to check. That third code matters: an unresolved URL is a config problem, not an outage, and reporting it as a failure would send you looking for a bug that is not there.
+
+It surfaces `x-vercel-error` on every response. A value there means the platform failed before any app code ran, so the answer is in the deployment's runtime logs rather than its build log. `MIDDLEWARE_INVOCATION_FAILED` on _every_ path is the signature of `src/proxy.ts` failing to initialise, usually a throw at module scope.
+
+### It resolves the URL rather than accepting a guess
+
+The URL comes from the first of these that works, and the run says which one it used:
+
+1. `--url <url>`, or `PRODUCTION_URL`.
+2. The Vercel API: the project id in `.vercel/project.json` (or `VERCEL_PROJECT_ID` plus `VERCEL_ORG_ID`), authenticated with `VERCEL_TOKEN` or your local `vercel login`. Of the project's production aliases it prefers a custom domain, then one someone assigned, and only then a `<project>-<team>.vercel.app` alias that Vercel generated.
+3. Nothing. It exits `2` and names the three ways to tell it.
+
+That last step is the point, and it is why there is no hardcoded hostname to fall back on. **The production alias of `lacymorrow/shipkit` is `shipkit-demo.vercel.app`, not `shipkit.vercel.app`.** `shipkit.vercel.app` belongs to an unrelated Vercel account and returns `500 MIDDLEWARE_INVOCATION_FAILED` on every route. LAC-5144 was a day spent debugging a stranger's middleware, filed with a root-cause analysis of our `src/proxy.ts` that was entirely fiction, because the hostname had been inferred from the project name and the real one was written down nowhere. A hostname you assumed is not evidence about a deployment you own.
+
+Downstream forks have a different alias, which is the other reason this is resolved and not hardcoded: a copied-in URL would quietly check the template's deployment instead of yours.
+
+## Turning Actions back on
+
+Nothing was deleted. Every job carries one guard:
+
+```yaml
+if: ${{ vars.ACTIONS_BILLING_OK == 'true' }}
+```
+
+A job whose `if` is false is never dispatched to a runner, so it costs nothing and renders neutral instead of red. Set the repo variable `ACTIONS_BILLING_OK=true` and the entire suite turns back on, minutes policy intact: cheap tier (typecheck, lint, unit) on every PR, expensive tier on pushes to `main` or PRs labeled `ci:full`.
+
+Gated workflows: `ci.yml`, `gitleaks.yml`, `registry.yml`, `codeql.yml`, `deployment-check.yml`, `db-neon-branch-on-pr.yaml`.
+
+**Not** gated, on purpose: `deploy-to-production.yml`, `init-upstream.yml` and `sync-upstream.yml` are `workflow_dispatch` only, and `claude.yml` fires only on an explicit `@claude` mention. None of them fire on their own, so none of them produce a red check, and gating them would only hide a manual action you deliberately took. They do still need Actions minutes, so **they fail if you trigger them.** That includes the `@claude` PR-review path, so there is no working bot reviewer on this repo: agent or human review is the only review.
+
+Because `gitleaks.yml` and `registry.yml` are off, their checks moved into `verify.sh`: a gitleaks scan of the branch delta against `main`, plus the registry check and closure scripts. Those run on plain `bun run verify` too.
+
+## Route per repo
+
+| Repo class                                      | Route                                                      |
+| ----------------------------------------------- | ---------------------------------------------------------- |
+| shipkit, and every private repo on this account | local pre-merge gates, this page                           |
+| bones and other already-public repos            | public repo, Actions minutes are free there, nothing to do |
+| any repo                                        | self-hosted runners rejected, see above                    |

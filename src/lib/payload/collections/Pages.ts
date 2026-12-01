@@ -1,5 +1,6 @@
 import type { CollectionConfig } from "payload";
 import { BASE_URL } from "../../../config/base-url";
+import { adminsOnly, anyone } from "../access";
 import { blocks } from "../blocks/index";
 
 /*
@@ -19,7 +20,11 @@ export const Pages: CollectionConfig = {
     },
   },
   access: {
-    read: () => true,
+    // Public content: the marketing site reads this anonymously.
+    read: anyone,
+    create: adminsOnly,
+    update: adminsOnly,
+    delete: adminsOnly,
   },
   fields: [
     {

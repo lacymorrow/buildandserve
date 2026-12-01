@@ -23,6 +23,10 @@ export const STATUS_CODES = {
     code: "CREDENTIALS",
     message: "Invalid email or password.",
   },
+  PASSWORD_RESET_ERROR: {
+    code: "PASSWORD_RESET_ERROR",
+    message: "This password reset link is invalid or has expired. Please request a new one.",
+  },
   EMAIL_EXISTS_DIFFERENT_PROVIDER: {
     code: "EMAIL_EXISTS_DIFFERENT_PROVIDER",
     message:

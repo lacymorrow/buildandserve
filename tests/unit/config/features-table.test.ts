@@ -42,11 +42,11 @@ const EXPECTED_FLAGS = [
   "AUTH_JS_ENABLED",
   "AUTH_ENABLED",
   "AUTH_METHODS_ENABLED",
+  "RESEND_ENABLED",
   "GITHUB_API_ENABLED",
   "GOOGLE_SERVICE_ACCOUNT_ENABLED",
   "OPENAI_ENABLED",
   "ANTHROPIC_ENABLED",
-  "LEMONSQUEEZY_ENABLED",
   "POLAR_ENABLED",
   "STRIPE_ENABLED",
   "S3_ENABLED",
@@ -60,7 +60,6 @@ const EXPECTED_FLAGS = [
   "GOOGLE_ANALYTICS_ENABLED",
   "GOOGLE_TAG_MANAGER_ENABLED",
   "C15T_ENABLED",
-  "CONSENT_MANAGER_ENABLED",
   "TURNSTILE_ENABLED",
   "FILE_UPLOAD_ENABLED",
 ];
@@ -168,6 +167,7 @@ describe("buildTimeFeatures snapshots", () => {
   it("magic link needs a key and a verified sender, and works in production", () => {
     const resendOn = [
       ...DEFAULT_ON,
+      "RESEND_ENABLED",
       "AUTH_RESEND_ENABLED",
       "AUTH_JS_ENABLED",
       "AUTH_ENABLED",
@@ -182,13 +182,22 @@ describe("buildTimeFeatures snapshots", () => {
     expectOn({ ...configured, NODE_ENV: "production" }, resendOn);
     expectOn(configured, resendOn);
 
-    // A key on its own is not enough: the send fails at Resend without a sender
-    // on a verified domain, so that reads as "not configured" rather than a 500.
-    expectOn({ RESEND_API_KEY: "re_x" }, DEFAULT_ON);
+    // A key on its own is not enough for magic link: the send fails at Resend
+    // without a sender on a verified domain, so that reads as "not configured"
+    // rather than a 500. It is enough for transactional email, which supplies
+    // its own from-address (LAC-5095).
+    expectOn({ RESEND_API_KEY: "re_x" }, [...DEFAULT_ON, "RESEND_ENABLED"]);
     expectOn({ RESEND_FROM_EMAIL: "sign-in@example.com" }, DEFAULT_ON);
 
     // The off switch still wins, in production as anywhere else.
-    expectOn({ ...configured, NODE_ENV: "production", DISABLE_AUTH_RESEND: "true" }, DEFAULT_ON);
+    expectOn({ ...configured, NODE_ENV: "production", DISABLE_AUTH_RESEND: "true" }, [
+      ...DEFAULT_ON,
+      "RESEND_ENABLED",
+    ]);
+
+    // DISABLE_RESEND is the broader switch: AUTH_RESEND requires RESEND, so
+    // killing transactional email takes magic link down with it.
+    expectOn({ ...configured, DISABLE_RESEND: "true" }, DEFAULT_ON);
   });
 
   it("guest login counts as auth but not as a sign-in method", () => {
@@ -211,17 +220,9 @@ describe("buildTimeFeatures snapshots", () => {
     expectOn({ ENABLE_REACT_GRAB: "true", OPENAI_API_KEY: "o" }, [...DEFAULT_ON, "OPENAI_ENABLED"]);
   });
 
-  it("consent manager turns on with c15t or its own flag", () => {
-    expectOn({ NEXT_PUBLIC_C15T_URL: "https://c" }, [
-      ...DEFAULT_ON,
-      "C15T_ENABLED",
-      "CONSENT_MANAGER_ENABLED",
-    ]);
-    expectOn({ ENABLE_CONSENT_MANAGER: "on" }, [...DEFAULT_ON, "CONSENT_MANAGER_ENABLED"]);
-    expectOn({ NEXT_PUBLIC_C15T_URL: "https://c", DISABLE_CONSENT_MANAGER: "true" }, [
-      ...DEFAULT_ON,
-      "C15T_ENABLED",
-    ]);
+  it("c15t consent follows its backend URL and kill switch", () => {
+    expectOn({ NEXT_PUBLIC_C15T_URL: "https://c" }, [...DEFAULT_ON, "C15T_ENABLED"]);
+    expectOn({ NEXT_PUBLIC_C15T_URL: "https://c", DISABLE_C15T: "true" }, DEFAULT_ON);
   });
 
   it("file upload follows either storage provider", () => {

@@ -10,12 +10,12 @@
  *   3. RBAC permission check ("system", "admin") for the resolved userId
  *
  * There was a fourth: Payload CMS user existence. It granted admin to every
- * credentials-registered account and is gone (LAC-5048, ported here by
- * LAC-5245). This suite mocked the Payload client to `null`, which is why it
- * never saw the hole; the regression coverage lives in
- * tests/unit/server/services/admin-service.test.ts, where the client answers.
- * The mock stays so the suite keeps exercising 1-3 against the real DB with no
- * Payload dependency. Check #1 is exercised by spying on the config.
+ * credentials-registered account and is gone (LAC-5048). This suite mocked
+ * the Payload client to `null`, which is why it never saw the hole; the
+ * regression coverage lives in tests/unit/server/services/admin-service.test.ts,
+ * where the client answers. The mock stays so the suite keeps exercising
+ * 1-3 against the real DB with no Payload dependency. Check #1 is exercised
+ * by spying on the config.
  */
 
 import { eq } from "drizzle-orm";

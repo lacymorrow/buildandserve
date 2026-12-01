@@ -1,147 +1,76 @@
 import type { NextRequest } from "next/server";
 import { env } from "@/env";
 import { logger } from "@/lib/logger";
-import { processPolarWebhook } from "@/lib/polar";
 
 /**
  * Polar webhook handler
- * Processes webhooks from Polar and updates payments with proper product names
+ *
+ * @security This endpoint refuses every request, by design.
+ *
+ * Polar signs webhooks with Standard Webhooks (`webhook-id`,
+ * `webhook-timestamp`, `webhook-signature`). None of that was verified here:
+ * the handler parsed the body, pulled a product name out of it and called
+ * `processPolarWebhook`, behind a comment reading "Polar webhook verification
+ * implementation would go here". Nothing checked that the request came from
+ * Polar.
+ *
+ * It cost nothing yet, because `processPolarWebhook` in `src/lib/polar.ts` is
+ * a stub with every database write commented out. That is exactly why this
+ * refuses now rather than later: the next person to uncomment those writes
+ * would otherwise inherit an unauthenticated endpoint that mints payment rows,
+ * and `getPolarPaymentStatus` answers `true` off a local `completed` Polar row
+ * before it ever calls the provider (LAC-5209).
+ *
+ * To turn this on: add `POLAR_WEBHOOK_SECRET` to `src/env.ts` and port
+ * `src/server/payments/polar-webhook-event.ts` from shipkit-www
+ * (`lacymorrow/shipkit-www`, PR #159, commit 25f82ff6) instead of hand-rolling
+ * the signature check. That file verifies the Standard Webhooks headers over
+ * the *raw* body through `standardwebhooks`, which does the HMAC compare in
+ * constant time and enforces the timestamp tolerance that makes a captured
+ * delivery unreplayable, then parses the payload against the provider's own
+ * schema.
+ *
+ * @security Do not verify with `validateEvent` from `@polar-sh/sdk` 0.43, and
+ * do not assume one signing key. Polar derives the HMAC key from the endpoint
+ * secret in one of two ways: on a legacy endpoint it is the UTF-8 bytes of the
+ * secret string, and on an endpoint Polar reports as
+ * `uses_standard_webhook_signature` the secret is `whsec_<base64>` and the key
+ * is the base64-decoded remainder, per https://www.standardwebhooks.com.
+ * `validateEvent` in 0.43 only ever tries the legacy key, so on a `whsec_`
+ * endpoint every authentic delivery fails with `No matching signature found`.
+ * That is not hypothetical: shipkit-www production answered 401 to consecutive
+ * deliveries of a real paid order and wrote no payment row (LAC-6217).
+ * Verification has to try both keys, which is what `@polar-sh/sdk` 1.0 does.
+ * Sign test fixtures with the `whsec_` derivation as well, or the suite will
+ * mirror the bug the way shipkit-www's did.
+ *
+ * `standardwebhooks` is in the tree only as the SDK's own dependency, so
+ * declare it in `package.json` once this code imports it directly.
+ * The Stripe handler (`../stripe/route.ts`) is a fair model for the write side
+ * (user lookup, payment row, test-mode guard) but not for the signature check,
+ * since Polar signs with Standard Webhooks. The product-name extraction this file used to do belongs in the handler
+ * you add, and turning the route on is a money-path change that needs its own
+ * issue and a security review.
  */
+// eslint-disable-next-line @typescript-eslint/require-await -- Next.js Route Handler signature requires async
 export async function POST(request: NextRequest) {
-  // Check if Polar is enabled
   if (!env.NEXT_PUBLIC_FEATURE_POLAR_ENABLED) {
     logger.debug("Polar feature is disabled. Webhook ignored.");
     return new Response("Polar feature disabled", { status: 200 });
   }
 
-  logger.debug("Polar webhook received");
+  // Fail closed: an unverified payment webhook is not a payment webhook.
+  logger.error("Polar webhook refused: signature verification is not implemented", {
+    hasSignatureHeader: request.headers.has("webhook-signature"),
+  });
 
-  try {
-    // Get the raw body for webhook verification
-    const body = await request.text();
-    let event: any;
-
-    try {
-      event = JSON.parse(body);
-    } catch (error) {
-      logger.error("Failed to parse Polar webhook body", { error });
-      return new Response("Invalid JSON", { status: 400 });
-    }
-
-    logger.debug("Parsed Polar webhook event", {
-      eventType: event?.type,
-      eventId: event?.id,
-      orderId: event?.data?.id,
-    });
-
-    // Verify webhook signature if configured
-    // Note: Polar webhook verification implementation would go here
-    // For now, we'll process the webhook directly
-
-    // Extract enhanced product information for webhook processing
-    if (event?.data) {
-      // Apply the same product name extraction logic
-      const webhookData = event.data;
-      let productName = "Unknown Product";
-      let extractionSource = "fallback";
-
-      // Enhanced product name extraction for webhook events
-      if (webhookData.product?.name) {
-        productName = webhookData.product.name;
-        extractionSource = "webhookData.product.name";
-      } else if (webhookData.variant?.name) {
-        productName = webhookData.variant.name;
-        extractionSource = "webhookData.variant.name";
-      } else if (webhookData.productName) {
-        productName = webhookData.productName;
-        extractionSource = "webhookData.productName";
-      } else if (webhookData.description) {
-        productName = webhookData.description;
-        extractionSource = "webhookData.description";
-      } else if (
-        webhookData.items &&
-        Array.isArray(webhookData.items) &&
-        webhookData.items.length > 0
-      ) {
-        const firstItem = webhookData.items[0];
-        if (firstItem.product?.name) {
-          productName = firstItem.product.name;
-          extractionSource = "webhookData.items[0].product.name";
-        } else if (firstItem.variant?.name) {
-          productName = firstItem.variant.name;
-          extractionSource = "webhookData.items[0].variant.name";
-        } else if (firstItem.name) {
-          productName = firstItem.name;
-          extractionSource = "webhookData.items[0].name";
-        }
-      }
-
-      // Log product name extraction for debugging
-      logger.debug("Webhook product name extraction", {
-        eventType: event.type,
-        orderId: webhookData.id,
-        productName,
-        extractionSource,
-        availableFields: {
-          hasProduct: !!webhookData.product,
-          productName: webhookData.product?.name,
-          hasVariant: !!webhookData.variant,
-          variantName: webhookData.variant?.name,
-          webhookProductName: webhookData.productName,
-          description: webhookData.description,
-          hasItems: !!(
-            webhookData.items &&
-            Array.isArray(webhookData.items) &&
-            webhookData.items.length > 0
-          ),
-        },
-      });
-
-      // Enhance the webhook data with extracted product name
-      event.data = {
-        ...webhookData,
-        productName: productName,
-        _productNameExtractionSource: extractionSource,
-      };
-    }
-
-    // Process the webhook using the lib function
-    await processPolarWebhook(event);
-
-    logger.debug("Polar webhook processed successfully", {
-      eventType: event?.type,
-      eventId: event?.id,
-    });
-
-    return new Response("Webhook processed", { status: 200 });
-  } catch (error: unknown) {
-    if (error instanceof Error) {
-      logger.error("Error processing Polar webhook", {
-        error: error.message,
-        stack: error.stack,
-      });
-
-      // Return 200 to prevent webhook retries for non-recoverable errors
-      // Return 500 for recoverable errors that should be retried
-      if (error.message?.includes("rate limit") || error.message?.includes("timeout")) {
-        return new Response("Temporary error", { status: 500 });
-      }
-
-      return new Response("Webhook processing failed", { status: 200 });
-    }
-
-    logger.error("Error processing Polar webhook", {
-      error: error,
-    });
-
-    return new Response("Webhook processing failed", { status: 200 });
-  }
+  return new Response("Webhook signature verification not configured", { status: 501 });
 }
 
 /**
  * GET handler for webhook endpoint verification
  */
-// eslint-disable-next-line @typescript-eslint/require-await
+// eslint-disable-next-line @typescript-eslint/require-await -- Next.js Route Handler signature requires async
 export async function GET() {
   if (!env.NEXT_PUBLIC_FEATURE_POLAR_ENABLED) {
     return new Response("Polar feature disabled", { status: 404 });
