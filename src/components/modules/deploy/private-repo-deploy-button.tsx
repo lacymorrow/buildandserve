@@ -38,7 +38,7 @@ interface DeploymentStatus {
 }
 
 // Get Shipkit repository from site config
-const SHIPKIT_REPO = `${siteConfig.repo.owner}/${siteConfig.repo.name}`;
+const SHIPKIT_REPO = `${siteConfig.deliveryRepo.owner}/${siteConfig.deliveryRepo.name}`;
 
 export const PrivateRepoDeployButton = () => {
   const [formData, setFormData] = useState({

@@ -11,6 +11,27 @@ interface ContentFile {
   path: string;
 }
 
+// Mirrors generateStaticParams in blog/authors/[author]/page.tsx so every
+// rendered author page is also listed in the sitemap.
+function getBlogAuthorIds(posts: BlogPost[]): string[] {
+  const authorIds = new Set<string>();
+  getActiveAuthors().forEach((author) => {
+    authorIds.add(author.id);
+  });
+  posts.forEach((post) => {
+    if (post.author) {
+      authorIds.add(getAuthorByName(post.author).id);
+    }
+    if (post.authorObject) {
+      authorIds.add(post.authorObject.id);
+    }
+    post.authorObjects?.forEach((author) => {
+      authorIds.add(author.id);
+    });
+  });
+  return Array.from(authorIds);
+}
+
 // Utility function to get content files
 async function getContentFiles(contentDir: string): Promise<ContentFile[]> {
   try {

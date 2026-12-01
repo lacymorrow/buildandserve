@@ -29,6 +29,22 @@ interface ManifestConfig {
   relatedApplications?: Manifest["related_applications"];
 }
 
+/**
+ * A GitHub repository the app needs to name or reach.
+ *
+ * Two of these exist and they are not interchangeable. See `repo` and
+ * `deliveryRepo` on `SiteConfig`.
+ */
+interface RepoConfig {
+  owner: string;
+  name: string;
+  url: string;
+  format: {
+    clone: () => string;
+    ssh: () => string;
+  };
+}
+
 interface PayloadConfig {
   adminTitleSuffix: string;
   adminIconPath: string;
@@ -96,16 +112,27 @@ interface SiteConfig {
     threads?: string;
   };
 
-  // Repository information
-  repo: {
-    owner: string;
-    name: string;
-    url: string;
-    format: {
-      clone: () => string;
-      ssh: () => string;
-    };
-  };
+  /**
+   * The PUBLIC repository. Every marketing, SEO and open-source surface reads
+   * this one: JSON-LD `codeRepository`, `humans.txt`, `/.well-known/repository`,
+   * metadata links, the docs header, the stars button.
+   *
+   * It is deliberately the free starter, not the paid product (LAC-3164). Do not
+   * point it at a private repo: a private URL in SEO output is a dead link, and
+   * claiming the paid repo is public is the false claim that change removed.
+   */
+  repo: RepoConfig;
+
+  /**
+   * The PRIVATE repository buyers are granted access to. Every paid-delivery
+   * reader uses this one: the collaborator grant and revoke paths, the access
+   * and invitation checks, the archive download, the clone instructions on the
+   * dashboard, and the admin delivery surfaces.
+   *
+   * Never equal to `repo`. A test asserts that, because collapsing the two back
+   * into one field is what broke buyer delivery (LAC-5299).
+   */
+  deliveryRepo: RepoConfig;
 
   // Email addresses and formatting
   email: {
@@ -243,6 +270,17 @@ export const siteConfig: SiteConfig = {
     },
   },
 
+  deliveryRepo: {
+    owner: "lacymorrow",
+    name: "shipkit",
+    url: "https://github.com/lacymorrow/shipkit",
+    format: {
+      // Placeholder format functions - assigned below
+      clone: () => "",
+      ssh: () => "",
+    },
+  },
+
   email: {
     support: "support@buildandserve.com",
     team: "team@buildandserve.com",
@@ -271,8 +309,7 @@ export const siteConfig: SiteConfig = {
   store: {
     id: "buildandserve",
     products: {
-      // LemonSqueezy Checkout URLs use Variant IDs (not Product IDs)
-      // Format: variant UUID from LemonSqueezy dashboard
+      // Placeholder product variant id (the Lemon Squeezy integration was removed upstream).
       default: "your-product-variant-id",
     },
   },
@@ -373,6 +410,12 @@ export const siteConfig: SiteConfig = {
 siteConfig.repo.format = {
   clone: () => `https://github.com/${siteConfig.repo.owner}/${siteConfig.repo.name}.git`,
   ssh: () => `git@github.com:${siteConfig.repo.owner}/${siteConfig.repo.name}.git`,
+};
+
+siteConfig.deliveryRepo.format = {
+  clone: () =>
+    `https://github.com/${siteConfig.deliveryRepo.owner}/${siteConfig.deliveryRepo.name}.git`,
+  ssh: () => `git@github.com:${siteConfig.deliveryRepo.owner}/${siteConfig.deliveryRepo.name}.git`,
 };
 
 siteConfig.email.format = (type: Exclude<keyof SiteConfig["email"], "format">) =>

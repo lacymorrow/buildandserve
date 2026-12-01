@@ -7,22 +7,24 @@
  * soft 404 whenever Payload was enabled (LAC-3870). The (app) root layout is
  * synchronous, so the existence decision below settles the status first.
  * Only /cms (admin UI) and /cms-api need Payload's RootLayout.
+ *
+ * Builder.io loads lazily on both sides of the wire. This route answers every
+ * unclaimed URL and most of those resolve from Payload or 404, so neither the
+ * server SDK nor the 223 KB React renderer belongs on the critical path for a
+ * request that never touches Builder (LAC-2372). The renderer is deferred in
+ * builder-content.tsx; the server SDK is deferred in builder-sdk.ts.
  */
 import { env } from "@/env";
-import { RenderBuilderContent } from "@/lib/builder-io/builder-io";
+import { RenderBuilderContent } from "@/lib/builder-io/builder-content";
+import { type BuilderContent, getBuilderPage } from "@/lib/builder-io/builder-sdk";
 import { getPayloadClient } from "@/lib/payload/payload";
 import type { Media, Page as PayloadPage } from "@/payload-types";
-import "@/styles/builder-io.css";
-import { type BuilderContent, builder } from "@builder.io/sdk";
+import "@/lib/builder-io/builder-io.css";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, cache } from "react";
 import type { PageBlock } from "@/types/blocks";
 import { BlockRenderer } from "@/app/(cms)/payload-blocks";
-
-if (env.NEXT_PUBLIC_FEATURE_BUILDER_ENABLED && env.NEXT_PUBLIC_BUILDER_API_KEY) {
-  builder.init(env.NEXT_PUBLIC_BUILDER_API_KEY);
-}
 
 interface PageProps {
   params: Promise<{
@@ -67,80 +69,89 @@ const shouldSkip = (slugString: string) => {
   );
 };
 
-async function getPageData(
-  slug: string[],
-  depth = 2
-): Promise<
-  { source: "payload"; data: PayloadPage } | { source: "builder"; data: BuilderContent } | null
-> {
-  if (!env.NEXT_PUBLIC_FEATURE_PAYLOAD_ENABLED && !env.NEXT_PUBLIC_FEATURE_BUILDER_ENABLED) {
-    return null;
-  }
+/**
+ * Resolves a CMS document for a slug.
+ *
+ * Wrapped in cache() so generateMetadata and the page body share one lookup
+ * per request instead of hitting Payload or Builder twice. The key is the
+ * joined slug string, not the params array: cache() compares arguments by
+ * identity and two awaits of the params promise can hand back different array
+ * instances.
+ */
+const getPageData = cache(
+  async (
+    slugString: string,
+    depth = 2
+  ): Promise<
+    { source: "payload"; data: PayloadPage } | { source: "builder"; data: BuilderContent } | null
+  > => {
+    if (!env.NEXT_PUBLIC_FEATURE_PAYLOAD_ENABLED && !env.NEXT_PUBLIC_FEATURE_BUILDER_ENABLED) {
+      return null;
+    }
 
-  const slugString = slug.join("/");
-  if (shouldSkip(slugString)) {
-    return null;
-  }
+    if (shouldSkip(slugString)) {
+      return null;
+    }
 
-  if (env.NEXT_PUBLIC_FEATURE_PAYLOAD_ENABLED) {
-    try {
-      const payload = await getPayloadClient();
+    const slug = slugString.length > 0 ? slugString.split("/") : [];
 
-      // First try with the joined slug
-      let pageQuery = await payload?.find({
-        collection: "pages",
-        where: { slug: { equals: slugString } },
-        depth,
-      });
+    if (env.NEXT_PUBLIC_FEATURE_PAYLOAD_ENABLED) {
+      try {
+        const payload = await getPayloadClient();
 
-      // If no results, try with just the first segment of the slug
-      if (pageQuery?.docs?.length === 0 && slug.length > 0) {
-        pageQuery = await payload?.find({
+        // First try with the joined slug
+        let pageQuery = await payload?.find({
           collection: "pages",
-          where: { slug: { equals: slug[0] } },
+          where: { slug: { equals: slugString } },
           depth,
         });
-      }
 
-      // Try a more flexible query if still not found
-      if (pageQuery?.docs?.length === 0 && slug.length > 0) {
-        pageQuery = await payload?.find({
-          collection: "pages",
-          where: { slug: { like: slug[0] } },
-          depth,
-        });
-      }
+        // If no results, try with just the first segment of the slug
+        if (pageQuery?.docs?.length === 0 && slug.length > 0) {
+          pageQuery = await payload?.find({
+            collection: "pages",
+            where: { slug: { equals: slug[0] } },
+            depth,
+          });
+        }
 
-      if (pageQuery?.docs[0]) {
-        return { source: "payload", data: pageQuery.docs[0] };
+        // Try a more flexible query if still not found
+        if (pageQuery?.docs?.length === 0 && slug.length > 0) {
+          pageQuery = await payload?.find({
+            collection: "pages",
+            where: { slug: { like: slug[0] } },
+            depth,
+          });
+        }
+
+        if (pageQuery?.docs[0]) {
+          return { source: "payload", data: pageQuery.docs[0] };
+        }
+      } catch (_error) {
+        // Silently handle errors, as in original code
       }
-    } catch (_error) {
-      // Silently handle errors, as in original code
     }
-  }
 
-  if (env.NEXT_PUBLIC_FEATURE_BUILDER_ENABLED) {
-    try {
-      const slugString = slug.join("/");
-      const builderContent = await builder
-        .get("page", {
-          userAttributes: {
-            urlPath: `/${slugString}`,
-          },
-          prerender: false,
-        })
-        .toPromise();
+    // Without a key the SDK cannot be initialized, so skip the import rather
+    // than load it to make a request that is guaranteed to fail.
+    if (env.NEXT_PUBLIC_FEATURE_BUILDER_ENABLED && env.NEXT_PUBLIC_BUILDER_API_KEY) {
+      try {
+        const builderContent = await getBuilderPage(
+          env.NEXT_PUBLIC_BUILDER_API_KEY,
+          `/${slugString}`
+        );
 
-      if (builderContent) {
-        return { source: "builder", data: builderContent };
+        if (builderContent) {
+          return { source: "builder", data: builderContent };
+        }
+      } catch (_error) {
+        // Silently handle errors
       }
-    } catch (_error) {
-      // Silently handle errors
     }
-  }
 
-  return null;
-}
+    return null;
+  }
+);
 
 export async function generateMetadata({
   params: paramsPromise,
@@ -150,7 +161,7 @@ export async function generateMetadata({
   // const searchParams = await searchParamsPromise;
   // const isPreview = searchParams.preview === "true";
 
-  const pageData = await getPageData(params.slug, 1);
+  const pageData = await getPageData(params.slug.join("/"), 1);
   if (!pageData) {
     // Return empty metadata — do NOT call notFound() here.
     // Calling notFound() in generateMetadata causes Next.js to inject
@@ -197,7 +208,7 @@ export default async function Page({ params: paramsPromise }: PageProps) {
   // const searchParams = await searchParamsPromise;
   // const isPreview = searchParams.preview === "true";
 
-  const pageData = await getPageData(params.slug, 1);
+  const pageData = await getPageData(params.slug.join("/"), 1);
   if (!pageData) {
     return notFound();
   }

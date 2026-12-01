@@ -7,7 +7,7 @@
  *
  * Key entities:
  * - Authentication: users, accounts, sessions, verificationTokens
- * - Payments: plans, payments, subscriptions, usage
+ * - Payments: plans, payments, customers, subscriptions, usage
  * - Teams: teams, teamMembers, invitations
  * - API Management: apiKeys, usage tracking
  * - Features: waitlist, analytics
@@ -32,6 +32,7 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
@@ -84,29 +85,125 @@ export type Plan = typeof plans.$inferSelect;
  *
  * @security PII is minimized - only essential payment data stored
  */
-export const payments = createTable("payment", {
-  id: serial("id").primaryKey(),
-  userId: varchar("user_id", { length: 255 }).notNull(), // User who made payment
-  orderId: varchar("order_id", { length: 255 }), // Internal order ID
-  processorOrderId: varchar("processor_order_id", { length: 255 }), // Payment processor's order ID
-  amount: integer("amount"), // Amount in cents
-  status: varchar("status", { length: 255 }).notNull(),
-  processor: varchar("processor", { length: 50 }),
-  productName: text("product_name"),
-  isFreeProduct: boolean("is_free_product").default(false),
-  metadata: text("metadata").default("{}"),
-  purchasedAt: timestamp("purchased_at", { withTimezone: true }),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .default(sql`CURRENT_TIMESTAMP`)
-    .notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).$onUpdate(() => new Date()),
-});
+export const payments = createTable(
+  "payment",
+  {
+    id: serial("id").primaryKey(),
+    userId: varchar("user_id", { length: 255 }).notNull(), // User who made payment
+    orderId: varchar("order_id", { length: 255 }), // Internal order ID
+    processorOrderId: varchar("processor_order_id", { length: 255 }), // Payment processor's order ID
+    amount: integer("amount"), // Amount in cents
+    status: varchar("status", { length: 255 }).notNull(),
+    processor: varchar("processor", { length: 50 }),
+    productName: text("product_name"),
+    isFreeProduct: boolean("is_free_product").default(false),
+    metadata: text("metadata").default("{}"),
+    purchasedAt: timestamp("purchased_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).$onUpdate(() => new Date()),
+  },
+  (payment) => ({
+    // user_id is not a declared foreign key here, so a constraint sweep misses
+    // it, but it is the hottest filter in this file: getUserPayments,
+    // hasUserActiveSubscription, the Stripe and Polar lookups, and the admin
+    // user route all filter on it.
+    userIdIdx: index("payment_user_id_idx").on(payment.userId),
+    // One payment row per order. Every read path in the codebase already
+    // assumes this (getPaymentByOrderId, updatePaymentStatus, the refund
+    // handler) -- this makes the database enforce it, which is what stops a
+    // provider redelivering a webhook from crediting the same order twice.
+    //
+    // Keyed on order_id alone, not (processor, order_id): the two write paths
+    // disagree on the processor string for the same sale ("lemonsqueezy" in
+    // the webhook, "lemon-squeezy" on the checkout success page, "unknown"
+    // as a fallback), so a composite key would let duplicates straight
+    // through. Order IDs do not collide across processors -- Stripe prefixes
+    // them (cs_/pi_/sub_), Lemon Squeezy uses integers, Polar uses UUIDs.
+    //
+    // Postgres treats NULLs as distinct, so legacy rows with no order_id are
+    // left alone without needing a partial index predicate.
+    //
+    // Because this is one key space for every processor and every kind of
+    // sale, "one row per order" only holds if every writer agrees on the key.
+    // Two ways that broke, both fixed in LAC-4803, worth knowing before you
+    // add a third writer:
+    //
+    //   - Use the processor's canonical id, the one read paths look up. The
+    //     Lemon Squeezy importer wrote attributes.identifier while the webhook
+    //     wrote the numeric order id, so one sale became two rows that the
+    //     index could not see as duplicates.
+    //   - Give each id sequence its own prefix. Order ids and subscription ids
+    //     were both written bare, so a subscription id equal to an order id
+    //     lost the ON CONFLICT race and the subscription went unrecorded while
+    //     the log said it already was. Subscriptions are "sub-<id>" now.
+    orderIdUnique: uniqueIndex("payment_order_id_unique_idx").on(payment.orderId),
+  })
+);
 export type Payment = typeof payments.$inferSelect;
 export type NewPayment = typeof payments.$inferInsert;
 
 export const paymentsRelations = relations(payments, ({ one }) => ({
   user: one(users, { fields: [payments.userId], references: [users.id] }),
 }));
+
+/**
+ * Customers table - one row per paying customer per payment provider.
+ *
+ * @remarks
+ * This is deliberately *not* the `users` table and deliberately *not* the
+ * `payments` table. `payments` records events; `users` records accounts on this
+ * one deployment. A customer is the person who paid, tracked across every
+ * Shipkit downstream that shares this database, which is why `email` is the
+ * join key and `sourceApp` records which deployment saw the payment.
+ *
+ * Idempotency lives on (`provider`, `providerCustomerId`): a provider replaying
+ * the same webhook, or sending four events for one checkout, must land one row.
+ * Every provider-supplied field other than those two is nullable, because the
+ * three providers disagree on what they send. Lemon Squeezy orders carry an
+ * email and a product name; a Stripe `payment_intent.succeeded` may carry
+ * neither.
+ *
+ * @see upsertCustomer in `@/server/services/payment-service` - the only writer
+ */
+export const customers = createTable(
+  "customer",
+  {
+    id: serial("id").primaryKey(),
+    // Stored lowercased by the service so the cross-app join is case-insensitive
+    // without needing a functional index.
+    email: varchar("email", { length: 255 }),
+    provider: varchar("provider", { length: 50 }).notNull(),
+    providerCustomerId: varchar("provider_customer_id", { length: 255 }).notNull(),
+    product: text("product"),
+    plan: text("plan"),
+    status: varchar("status", { length: 50 }),
+    // Set once, on insert. A backfill supplying an earlier date moves it back;
+    // nothing moves it forward.
+    firstPaidAt: timestamp("first_paid_at", { withTimezone: true }),
+    // Always advances to the newest payment seen.
+    lastPaidAt: timestamp("last_paid_at", { withTimezone: true }),
+    sourceApp: varchar("source_app", { length: 255 }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).$onUpdate(() => new Date()),
+  },
+  (customer) => ({
+    // The idempotency key. Index names are database-global in Postgres, so
+    // every name here is prefixed with the table.
+    providerCustomerIdx: uniqueIndex("customer_provider_customer_id_idx").on(
+      customer.provider,
+      customer.providerCustomerId
+    ),
+    // The cross-app join key.
+    emailIdx: index("customer_email_idx").on(customer.email),
+  })
+);
+
+export type Customer = typeof customers.$inferSelect;
+export type NewCustomer = typeof customers.$inferInsert;
 
 export const posts = createTable(
   "post",
@@ -244,20 +341,26 @@ export const accountsRelations = relations(accounts, ({ one }) => ({
   user: one(users, { fields: [accounts.userId], references: [users.id] }),
 }));
 
-export const sessions = createTable("session", {
-  sessionToken: text("sessionToken").primaryKey(),
-  userId: text("userId")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  expires: timestamp("expires", { mode: "date" }).notNull(),
-  // Better Auth columns. Its `token` maps onto sessionToken and `expiresAt`
-  // onto expires; the rest are nullable extras Auth.js never writes.
-  id: varchar("id", { length: 255 }),
-  ipAddress: text("ip_address"),
-  userAgent: text("user_agent"),
-  createdAt: timestamp("created_at", { withTimezone: true }),
-  updatedAt: timestamp("updated_at", { withTimezone: true }),
-});
+export const sessions = createTable(
+  "session",
+  {
+    sessionToken: text("sessionToken").primaryKey(),
+    userId: text("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expires: timestamp("expires", { mode: "date" }).notNull(),
+    // Better Auth columns. Its `token` maps onto sessionToken and `expiresAt`
+    // onto expires; the rest are nullable extras Auth.js never writes.
+    id: varchar("id", { length: 255 }),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    createdAt: timestamp("created_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }),
+  },
+  (session) => ({
+    userIdIdx: index("session_user_id_idx").on(session.userId),
+  })
+);
 
 export const sessionsRelations = relations(sessions, ({ one }) => ({
   user: one(users, { fields: [sessions.userId], references: [users.id] }),
@@ -331,85 +434,112 @@ export const teamsRelations = relations(teams, ({ many }) => ({
   members: many(teamMembers),
 }));
 
-export const teamMembers = createTable("team_member", {
-  id: varchar("id", { length: 255 })
-    .notNull()
-    .primaryKey()
-    .$defaultFn(() => crypto.randomUUID()),
-  userId: varchar("user_id", { length: 255 })
-    .notNull()
-    .references(() => users.id),
-  teamId: varchar("team_id", { length: 255 })
-    .notNull()
-    .references(() => teams.id, { onDelete: "cascade" }),
-  role: varchar("role", { length: 50 }).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .default(sql`CURRENT_TIMESTAMP`)
-    .notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).$onUpdate(() => new Date()),
-});
+export const teamMembers = createTable(
+  "team_member",
+  {
+    id: varchar("id", { length: 255 })
+      .notNull()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: varchar("user_id", { length: 255 })
+      .notNull()
+      .references(() => users.id),
+    teamId: varchar("team_id", { length: 255 })
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    role: varchar("role", { length: 50 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).$onUpdate(() => new Date()),
+  },
+  (teamMember) => ({
+    userIdIdx: index("team_member_user_id_idx").on(teamMember.userId),
+    teamIdIdx: index("team_member_team_id_idx").on(teamMember.teamId),
+  })
+);
 
 export const teamMembersRelations = relations(teamMembers, ({ one }) => ({
   team: one(teams, { fields: [teamMembers.teamId], references: [teams.id] }),
   user: one(users, { fields: [teamMembers.userId], references: [users.id] }),
 }));
 
-export const projects = createTable("project", {
-  id: varchar("id", { length: 255 })
-    .notNull()
-    .primaryKey()
-    .$defaultFn(() => crypto.randomUUID()),
-  name: varchar("name", { length: 255 }).notNull(),
-  teamId: varchar("team_id", { length: 255 }).references(() => teams.id, {
-    onDelete: "cascade",
-  }),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .default(sql`CURRENT_TIMESTAMP`)
-    .notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).$onUpdate(() => new Date()),
-  expiresAt: timestamp("expires_at", { withTimezone: true }),
-});
+export const projects = createTable(
+  "project",
+  {
+    id: varchar("id", { length: 255 })
+      .notNull()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    name: varchar("name", { length: 255 }).notNull(),
+    teamId: varchar("team_id", { length: 255 }).references(() => teams.id, {
+      onDelete: "cascade",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).$onUpdate(() => new Date()),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+  },
+  (project) => ({
+    teamIdIdx: index("project_team_id_idx").on(project.teamId),
+  })
+);
 
-export const projectMembers = createTable("project_member", {
-  id: varchar("id", { length: 255 })
-    .notNull()
-    .primaryKey()
-    .$defaultFn(() => crypto.randomUUID()),
-  projectId: varchar("project_id", { length: 255 })
-    .notNull()
-    .references(() => projects.id),
-  userId: varchar("user_id", { length: 255 })
-    .notNull()
-    .references(() => users.id),
-  role: varchar("role", { length: 50 }).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .default(sql`CURRENT_TIMESTAMP`)
-    .notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).$onUpdate(() => new Date()),
-});
+export const projectMembers = createTable(
+  "project_member",
+  {
+    id: varchar("id", { length: 255 })
+      .notNull()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    projectId: varchar("project_id", { length: 255 })
+      .notNull()
+      .references(() => projects.id),
+    userId: varchar("user_id", { length: 255 })
+      .notNull()
+      .references(() => users.id),
+    role: varchar("role", { length: 50 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).$onUpdate(() => new Date()),
+  },
+  (projectMember) => ({
+    projectIdIdx: index("project_member_project_id_idx").on(projectMember.projectId),
+    userIdIdx: index("project_member_user_id_idx").on(projectMember.userId),
+  })
+);
 
-export const apiKeys = createTable("api_key", {
-  id: varchar("id", { length: 255 })
-    .notNull()
-    .primaryKey()
-    .$defaultFn(() => crypto.randomUUID()),
-  key: varchar("key", { length: 255 }).notNull(),
-  userId: varchar("user_id", { length: 255 })
-    // .notNull()
-    .references(() => users.id),
-  projectId: varchar("project_id", { length: 255 }).references(() => projects.id),
-  name: varchar("name", { length: 255 }).notNull(),
-  description: text("description"),
-  expiresAt: timestamp("expires_at"),
-  lastUsedAt: timestamp("last_used_at"),
-  createdAt: timestamp("created_at")
-    .notNull()
-    .$defaultFn(() => new Date()),
-  updatedAt: timestamp("updated_at")
-    .notNull()
-    .$defaultFn(() => new Date()),
-  deletedAt: timestamp("deleted_at"),
-});
+export const apiKeys = createTable(
+  "api_key",
+  {
+    id: varchar("id", { length: 255 })
+      .notNull()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    key: varchar("key", { length: 255 }).notNull(),
+    userId: varchar("user_id", { length: 255 })
+      // .notNull()
+      .references(() => users.id),
+    projectId: varchar("project_id", { length: 255 }).references(() => projects.id),
+    name: varchar("name", { length: 255 }).notNull(),
+    description: text("description"),
+    expiresAt: timestamp("expires_at"),
+    lastUsedAt: timestamp("last_used_at"),
+    createdAt: timestamp("created_at")
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: timestamp("updated_at")
+      .notNull()
+      .$defaultFn(() => new Date()),
+    deletedAt: timestamp("deleted_at"),
+  },
+  (apiKey) => ({
+    userIdIdx: index("api_key_user_id_idx").on(apiKey.userId),
+    projectIdIdx: index("api_key_project_id_idx").on(apiKey.projectId),
+  })
+);
 
 // Define relations
 
@@ -458,20 +588,28 @@ export const webhookEvents = createTable("webhook_event", {
 });
 export type WebhookEvent = typeof webhookEvents.$inferSelect;
 
-export const temporaryLinks = createTable("temporary_link", {
-  id: varchar("id", { length: 255 })
-    .notNull()
-    .primaryKey()
-    .$defaultFn(() => crypto.randomUUID()),
-  userId: varchar("user_id", { length: 255 }).references(() => users.id),
-  data: text("data"),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .default(sql`CURRENT_TIMESTAMP`)
-    .notNull(),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  type: varchar("type", { length: 50 }).notNull(), // e.g., 'download', 'invite', etc.
-  metadata: text("metadata"), // Optional JSON string for additional data
-});
+export const temporaryLinks = createTable(
+  "temporary_link",
+  {
+    id: varchar("id", { length: 255 })
+      .notNull()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: varchar("user_id", { length: 255 }).references(() => users.id),
+    data: text("data"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    // Set by the first successful read. A non-null value means the link is spent.
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    type: varchar("type", { length: 50 }).notNull(), // e.g., 'download', 'invite', etc.
+    metadata: text("metadata"), // Optional JSON string for additional data
+  },
+  (temporaryLink) => ({
+    userIdIdx: index("temporary_link_user_id_idx").on(temporaryLink.userId),
+  })
+);
 
 export const temporaryLinksRelations = relations(temporaryLinks, ({ one }) => ({
   user: one(users, { fields: [temporaryLinks.userId], references: [users.id] }),
@@ -529,6 +667,8 @@ export const rolePermissions = createTable(
   },
   (table) => ({
     pk: primaryKey({ columns: [table.roleId, table.permissionId] }),
+    // roleId needs no index of its own: it leads the composite primary key.
+    permissionIdIdx: index("role_permission_permission_id_idx").on(table.permissionId),
   })
 );
 

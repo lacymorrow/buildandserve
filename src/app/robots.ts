@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { siteConfig } from "@/config/site-config";
+import { getSitemapShardIds } from "./sitemap";
 
 /*
  * LLM-discoverable content files:
@@ -46,7 +47,9 @@ export default function robots(): MetadataRoute.Robots {
      * Points search engines to your XML sitemap for efficient crawling
      * @see https://developers.google.com/search/docs/crawling-indexing/sitemaps/overview
      */
-    sitemap: `${siteConfig.url}/sitemap.xml`,
+    // One entry per shard. This route is sharded via generateSitemaps, so Next
+    // serves /sitemap/<id>.xml and /sitemap.xml is a 404 (LAC-3513).
+    sitemap: getSitemapShardIds().map((id) => `${siteConfig.url}/sitemap/${id}.xml`),
 
     /* Host Directive
      * Specifies the preferred domain version of your site

@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUpRight } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { useEffect, useRef, useState } from "react";
-import { BuyButton } from "@/components/buttons/lemonsqueezy-buy-button";
+import { BuyButton } from "@/components/buttons/buy-button";
 import { Link } from "@/components/primitives/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -151,10 +151,7 @@ export function ${prompt
                       <BuyButton />
                       <p className="text-xs text-white/70">
                         See more at{" "}
-                        <Link
-                          href={"https://v0.dev"}
-                          className="text-purple-400 hover:text-purple-300"
-                        >
+                        <Link href={"https://v0.dev"} className="text-primary hover:underline">
                           v0.dev
                         </Link>
                       </p>

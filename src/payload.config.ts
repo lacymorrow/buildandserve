@@ -15,6 +15,7 @@ import sharp from "sharp";
 import { RESEND_FROM_EMAIL } from "@/config/constants";
 import { buildTimeFeatures } from "@/config/features-config";
 import { nodePostgresConnection } from "@/server/db/client-tls";
+import { blockedEmailAdapter, payloadEmailIsBlocked } from "@/lib/payload-email-guard";
 import { siteConfig } from "./config/site-config";
 // Import components using path strings for Payload 3.0
 // We'll use component paths instead of direct imports
@@ -167,15 +168,18 @@ const config = {
   async onInit(payload: Payload) {
     // console.info("⏭️  Payload CMS initialized");
     try {
-      // Skip seeding if PAYLOAD_AUTO_SEED is explicitly set to "false"
-      if (process.env.PAYLOAD_AUTO_SEED === "false") {
-        // console.info("⏭️ Automatic Payload CMS seeding is disabled");
-        return;
-      }
-
       // If Payload is not enabled, skip seeding and return
       if (!isPayloadEnabled) {
         // console.info("⏭️ Payload CMS is disabled, skipping seeding");
+        return;
+      }
+
+      // Say so in the boot log when nobody can open /cms, and say how to fix it.
+      await warnWhenNoAdminExists(payload);
+
+      // Skip seeding if PAYLOAD_AUTO_SEED is explicitly set to "false"
+      if (process.env.PAYLOAD_AUTO_SEED === "false") {
+        // console.info("⏭️ Automatic Payload CMS seeding is disabled");
         return;
       }
 
@@ -239,20 +243,57 @@ const config = {
         ]
       : []),
   ],
-  // If RESEND_API_KEY is set, use the resend adapter
+  // If RESEND_API_KEY is set, use the resend adapter.
+  //
+  // Outside production the real adapter is not built at all: Payload's adapter
+  // holds the key and fetches api.resend.com itself, so it bypasses the SDK
+  // guard in resend-guard.ts and would still mail real people from a laptop.
+  // LAC-9223.
   ...(buildTimeFeatures.AUTH_RESEND_ENABLED
     ? {
-        email: resendAdapter({
-          defaultFromAddress: RESEND_FROM_EMAIL,
-          defaultFromName: emailFromName, // Use config value
-          apiKey: process.env.RESEND_API_KEY ?? "",
-        }),
+        email: payloadEmailIsBlocked()
+          ? blockedEmailAdapter({
+              defaultFromAddress: RESEND_FROM_EMAIL,
+              defaultFromName: emailFromName,
+            })
+          : resendAdapter({
+              defaultFromAddress: RESEND_FROM_EMAIL,
+              defaultFromName: emailFromName, // Use config value
+              apiKey: process.env.RESEND_API_KEY ?? "",
+            }),
       }
     : {}),
   telemetry: false,
 };
 
 export default buildConfig(config);
+
+/**
+ * A Payload user only reaches /cms with `role: "admin"`. A database that
+ * predates that field has nobody who qualifies, and the panel just answers
+ * Unauthorized without saying why, so name the problem and the fix at boot.
+ */
+async function warnWhenNoAdminExists(payload: Payload): Promise<void> {
+  try {
+    const [admins, everyone] = await Promise.all([
+      payload.count({ collection: "users", where: { role: { equals: "admin" } } }),
+      payload.count({ collection: "users" }),
+    ]);
+
+    // An empty collection is a fresh install: create-first-user makes an admin.
+    if (admins.totalDocs > 0 || everyone.totalDocs === 0) {
+      return;
+    }
+
+    payload.logger.warn(
+      `Payload has ${everyone.totalDocs} user(s) and no admin, so nobody can open /cms. ` +
+        "Grant one with: bun run payload:role <email> admin"
+    );
+  } catch (_error) {
+    // A missing `role` column means the migration in docs/features/cms.mdx has
+    // not run yet. That surfaces loudly on its own; do not add noise here.
+  }
+}
 
 /**
  * Check if seeding is needed by looking for a marker in the database

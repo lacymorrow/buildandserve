@@ -1,4 +1,5 @@
 import path from "node:path";
+import createBundleAnalyzer from "@next/bundle-analyzer";
 import { createMDX } from "fumadocs-mdx/next";
 import type { NextConfig } from "next";
 import { buildInfo } from "@/config/build-info";
@@ -31,6 +32,29 @@ if (process.env.NODE_ENV === "development" && reactGrabConfig.enabled && reactGr
   );
 }
 
+/*
+ * Bundle analyzer.
+ *
+ * `@next/bundle-analyzer` is a webpack plugin and silently no-ops under
+ * Turbopack, so the `analyze*` scripts pass `--webpack`. For a report against
+ * the real (Turbopack) production build, use `analyze:turbo`
+ * (`next build --experimental-analyze`), which does not go through this plugin.
+ */
+const withBundleAnalyzer = createBundleAnalyzer({
+  enabled: process.env.ANALYZE === "true" || Boolean(process.env.BUNDLE_ANALYZE),
+  openAnalyzer: false,
+});
+
+/*
+ * Host for S3 user uploads, derived from the bucket that is actually
+ * configured. Replaces a `shipkit.s3.**.amazonaws.com` wildcard that allowed
+ * every bucket in every region through the image optimizer.
+ */
+const uploadBucketHostname =
+  process.env.DISABLE_S3 !== "true" && process.env.AWS_BUCKET_NAME && process.env.AWS_REGION
+    ? `${process.env.AWS_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com`
+    : undefined;
+
 /** @type {import('next').NextConfig} */
 const nextConfig: NextConfig = {
   env: {
@@ -62,26 +86,25 @@ const nextConfig: NextConfig = {
     // Site-specific: serve images as-is (no Vercel image optimization)
     unoptimized: true,
     remotePatterns: [
-      { hostname: "shipkit.io" }, // @dev: for testing
-      { hostname: "picsum.photos" }, // @dev: for testing
-      { hostname: "avatar.vercel.sh" }, // @dev: for testing
-      { hostname: "github.com" }, // @dev: for testing
-      { hostname: "images.unsplash.com" }, // @dev: for testing
-      { hostname: "2.gravatar.com" }, // @dev: for testing
-      { hostname: "avatars.githubusercontent.com" }, // @dev: github avatars
-      { hostname: "vercel.com" }, // @dev: vercel button
-      {
-        protocol: "https",
-        hostname: "**.vercel.app",
-      },
-      {
-        protocol: "https",
-        hostname: "shipkit.s3.**.amazonaws.com",
-      },
-      {
-        protocol: "https",
-        hostname: "better-auth.com",
-      },
+      // Every entry is https-only on purpose: a bare { hostname } also allows
+      // http, which lets the optimizer be used to launder plaintext fetches.
+      { protocol: "https", hostname: "shipkit.io" },
+      { protocol: "https", hostname: "avatars.githubusercontent.com" }, // github avatars
+      { protocol: "https", hostname: "github.com" }, // repo + org art
+      { protocol: "https", hostname: "vercel.com" }, // deploy button
+      { protocol: "https", hostname: "better-auth.com" }, // provider logos
+      { protocol: "https", hostname: "images.unsplash.com" }, // marketing + demo imagery
+      { protocol: "https", hostname: "picsum.photos" }, // masonry/gallery placeholders
+      { protocol: "https", hostname: "avatar.vercel.sh" }, // generated team avatars in /examples
+      // No `**.vercel.app` entry: the wildcard let any Vercel deployment on
+      // earth be proxied through our image optimizer, and every vercel.app
+      // reference in src/ is an href or a doc comment, never an <Image> src.
+      // A preview deployment serves its own assets from a relative path.
+      // User uploads, scoped to the bucket actually configured instead of
+      // `shipkit.s3.**.amazonaws.com`. Absent S3 config, no S3 host is allowed.
+      ...(uploadBucketHostname
+        ? [{ protocol: "https" as const, hostname: uploadBucketHostname }]
+        : []),
     ],
     /*
      * Enhanced Image Optimization
@@ -204,14 +227,11 @@ const nextConfig: NextConfig = {
    */
   productionBrowserSourceMaps: false,
 
-  typescript: {
-    /*
-	  !! WARNING !!
-	  * Dangerously allow production builds to successfully complete even if
-	  * your project has type errors.
-	*/
-    ignoreBuildErrors: true,
-  },
+  /*
+   * No `typescript.ignoreBuildErrors` here on purpose. The build type-checks,
+   * and a type error must fail `next build` rather than ship. Covered by
+   * tests/node/next-config-typecheck.test.ts.
+   */
 
   // Configure `pageExtensions` to include markdown and MDX files
   pageExtensions: ["js", "jsx", "md", "mdx", "ts", "tsx"],
@@ -251,6 +271,7 @@ const nextConfig: NextConfig = {
     "cli-color",
     "esbuild-register",
     "esbuild",
+    "esbuild-wasm",
   ],
 
   // Compile this app's components with the React Compiler (auto-memoization).
@@ -308,7 +329,7 @@ const nextConfig: NextConfig = {
     /*
      * Reduce peak webpack memory during builds. Vercel's standard build
      * container has 8GB total; without this the build is SIGKILLed by the
-     * container OOM killer (see build:vercel heap cap in package.json).
+     * container OOM killer (see the build heap cap in package.json).
      */
     webpackMemoryOptimizations: true,
 
@@ -321,6 +342,23 @@ const nextConfig: NextConfig = {
      * takes a little longer; a build that finishes beats one that does not.
      */
     cpus: 1,
+
+    /*
+     * Turbopack writes a persistent filesystem cache into `.next/cache` on
+     * every build. Vercel collects `node_modules` plus `.next/cache` as the
+     * build cache, which came to 1.51 GB against the 1.50 GB limit of a
+     * Standard build machine, so Vercel discarded the whole thing at the end
+     * of every build: "Build cache size 1.51 GB exceeds limit of 1.50 GB.
+     * Invalidating cache." Nothing was ever restored, so this cache was
+     * written once per build and never read, and every production build
+     * reinstalled ~4.4 GB of `node_modules` from scratch.
+     *
+     * Skipping the write on Vercel only drops the half that is never read
+     * (~0.68 GB), which puts the collected cache under the limit so
+     * `node_modules` is actually reused. Local builds keep the cache, where
+     * there is no size limit (LAC-4112).
+     */
+    turbopackFileSystemCacheForBuild: process.env.VERCEL !== "1",
 
     // webpackBuildWorker: false, // Disable for low memory
     // workerThreads: false, // Disable worker threads
@@ -484,4 +522,4 @@ function scopeFumadocsToDocsDir(config: NextConfig): NextConfig {
   return config;
 }
 
-export default scopeFumadocsToDocsDir(withMDX(withPlugins(nextConfig)));
+export default withBundleAnalyzer(scopeFumadocsToDocsDir(withMDX(withPlugins(nextConfig))));

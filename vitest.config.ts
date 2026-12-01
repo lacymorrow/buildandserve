@@ -55,6 +55,11 @@ export default defineConfig({
       "tests/unit/server/actions/deploy-private-repo.test.ts",
     ],
     watch: false, // Disable watch mode for CI/CD compatibility
+    // The first test in a file pays for module load (heavy mocked server modules).
+    // On a shared box under load that blew the 5000ms default; the timeout then
+    // leaked a render into the next test (LAC-5583). Slow-but-passing is fine here.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     coverage: {
       provider: "v8", // Fast coverage provider
       reporter: ["text", "json", "html"], // Multiple coverage output formats

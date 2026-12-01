@@ -1,7 +1,9 @@
 "use server";
 
+import { siteConfig } from "@/config/site-config";
 import { env } from "@/env";
 import { resend } from "@/lib/resend";
+import { isFeatureEnabled } from "@/server/feature-guard";
 import { addWaitlistEntry, isEmailOnWaitlist } from "@/server/services/waitlist-service";
 
 export interface WaitlistFormData {
@@ -44,8 +46,9 @@ export const addToWaitlist = async (formData: WaitlistFormData) => {
       console.warn("Database not available, waitlist entry not saved to database");
     }
 
-    // Add to Resend audience if configured
-    if (env.RESEND_AUDIENCE_ID && resend) {
+    // Add to Resend audience if configured. The feature check is what makes
+    // DISABLE_RESEND stop the call while the entry above still gets recorded.
+    if (env.RESEND_AUDIENCE_ID && resend && isFeatureEnabled("RESEND")) {
       try {
         await resend.contacts.create({
           email: formData.email,
@@ -60,26 +63,20 @@ export const addToWaitlist = async (formData: WaitlistFormData) => {
       }
     }
 
-    // Send welcome email if configured
-    if ((env.RESEND_API_KEY || env.RESEND_API_KEY) && resend) {
+    // Send welcome email if configured. Same best-effort treatment: a disabled
+    // feature skips the send and leaves the signup intact.
+    if (env.RESEND_API_KEY && resend && isFeatureEnabled("RESEND")) {
       try {
         await resend.emails.send({
           from: env.RESEND_FROM_EMAIL ?? "Shipkit <noreply@shipkit.io>",
           to: formData.email,
+          // The footer asks people to reply to get off the list, and `from` may be a noreply address.
+          replyTo: siteConfig.email.support,
           subject: "Welcome to the Shipkit Waitlist! 🚀",
           html: `
 						<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
 							<h1 style="color: #2563eb;">Welcome to Shipkit, ${formData.name.split(" ")[0]}!</h1>
-							<p>Thanks for joining our waitlist. You're now part of an exclusive group of developers who will get early access to Shipkit.</p>
-
-							<h2>What's Next?</h2>
-							<ul>
-								<li>🎯 <strong>Early Access:</strong> You'll be among the first to try Shipkit</li>
-								<li>💰 <strong>50% Launch Discount:</strong> Exclusive pricing locked in forever</li>
-								<li>🚀 <strong>Bonus Content:</strong> Tutorials and deployment guides</li>
-							</ul>
-
-							<p>We'll keep you updated on our progress and notify you as soon as early access is available.</p>
+							<p>Thanks for joining the Shipkit waitlist. We'll email you when there is news worth your time.</p>
 
 							<p>In the meantime, follow us on <a href="https://twitter.com/lacybuilds">Twitter</a> for the latest updates!</p>
 
@@ -88,7 +85,7 @@ export const addToWaitlist = async (formData: WaitlistFormData) => {
 							<hr style="margin: 20px 0; border: none; border-top: 1px solid #e5e7eb;">
 							<p style="font-size: 12px; color: #6b7280;">
 								You're receiving this email because you joined the Shipkit waitlist.
-								<a href="{{unsubscribe_url}}">Unsubscribe</a>
+								Reply to this email and we will take you off the list.
 							</p>
 						</div>
 					`,

@@ -42,6 +42,15 @@ env
 .repomix-output.*
 repomix-output.*
 
+# Renamed or backed-up git directories (LAC-4689).
+# Second layer behind the structural check in .githooks/pre-commit. Never use a
+# .git* glob here: it would ignore .gitignore, .github/ and .gitattributes.
+.gittt/
+.git-old/
+.git.old/
+.git.bak/
+.git-backup/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

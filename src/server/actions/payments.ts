@@ -2,15 +2,12 @@
  * @fileoverview Server actions for payment processing and management
  * @module server/actions/payments
  *
- * This file handles all payment-related server actions including:
- * - Creating payment records from webhooks
+ * This file handles payment-related server actions including:
+ * - Generating checkout URLs for a signed-in user
  * - Importing payments from external providers
- * - Managing payment access and verification
  * - Administrative payment operations
  *
  * Key responsibilities:
- * - Process webhook events from payment providers (Lemon Squeezy, Stripe, Polar)
- * - Grant user access based on successful payments
  * - Synchronize payment data with external providers
  * - Enforce rate limiting to prevent abuse
  * - Provide admin tools for payment management
@@ -20,21 +17,25 @@
  * - RateLimitService: Prevent API abuse
  * - Multiple payment provider integrations
  *
- * @security All actions require authentication except webhook handlers
+ * @security Nothing in this module may write a payment row or a user row.
+ * Order ingestion lives in the provider webhook routes under
+ * `src/app/(app)/webhooks/`, which verify a provider signature before they
+ * write. A server action is reachable by anyone who can POST its action id, so
+ * an order it is handed is a caller claim and never a fact (LAC-5209).
+ * @security Every export here requires a session; admin actions require admin.
  * @security Rate limiting applied to prevent abuse
- * @security Admin actions require admin role verification
  */
 
 "use server";
 
-import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import type { FeatureKey } from "@/config/features-config";
 import { rateLimits } from "@/config/rate-limits";
 import { routes } from "@/config/routes";
-import { env } from "@/env";
 import { logger } from "@/lib/logger";
 import { db } from "@/server/db";
-import { payments, users } from "@/server/db/schema";
+import { payments } from "@/server/db/schema";
+import { FEATURE_DISABLED_MESSAGE, withFeature } from "@/server/feature-guard";
 import { getSession, requireAdmin } from "@/server/lib/auth";
 import { getProvider } from "@/server/providers";
 import { PaymentService } from "@/server/services/payment-service";
@@ -44,229 +45,69 @@ import type { ImportProvider, ImportStats } from "@/types/payments";
 // Rate limiting service instance - prevents API abuse
 const rateLimitService = new RateLimitService();
 
-async function findOrCreateUser(email: string) {
-  if (!db) throw new Error("Database not initialized");
-  let user = await db.query.users.findFirst({
-    where: eq(users.email, email.toLowerCase()),
-  });
-
-  if (!user) {
-    const [newUser] = await db
-      .insert(users)
-      .values({
-        email: email.toLowerCase(),
-        name: null,
-        emailVerified: new Date(), // Consider email verified since they made a purchase
-      })
-      .returning();
-    user = newUser;
-  }
-
-  return user;
-}
-
-/**
- * Creates a payment record from LemonSqueezy webhook and grants user access
- *
- * @param data - Payment data from LemonSqueezy webhook
- * @param data.orderId - LemonSqueezy order ID
- * @param data.orderIdentifier - Order identifier for lookup
- * @param data.userId - Optional user ID (from custom data or session)
- * @param data.userEmail - User email for account lookup
- * @param data.customData - Custom data passed during checkout
- *
- * @returns Success status and optional error message
- *
- * @remarks
- * This is typically called from webhook handlers after payment verification.
- * It handles user account creation if needed and grants appropriate access.
- *
- * @security No authentication required as this is called from webhooks
- * @security Payment data must be verified before calling this action
- */
-export async function createLemonSqueezyPayment(data: {
-  orderId: string;
-  orderIdentifier: string;
-  userId?: string;
-  userEmail?: string;
-  customData?: {
-    user_id?: string;
-    user_email?: string;
-  };
-  status: string;
-  total: number;
-  productName: string;
-}) {
-  // Check if the LemonSqueezy feature is enabled
-  if (!env.NEXT_PUBLIC_FEATURE_LEMONSQUEEZY_ENABLED) {
-    logger.error("LemonSqueezy feature is disabled. Cannot create payment.");
-    throw new Error("LemonSqueezy payments are not enabled.");
-  }
-
-  const requestId = crypto.randomUUID();
-  const startTime = Date.now();
-
-  logger.info("LemonSqueezy payment creation request received", {
-    requestId,
-    timestamp: new Date().toISOString(),
-    orderId: data.orderId,
-    userId: data.userId,
-    status: data.status,
-  });
-
-  try {
-    // Check if database is initialized
-    if (!db) {
-      logger.error("Database not initialized", { requestId });
-      throw new Error("Database not initialized");
-    }
-
-    // Only process paid orders
-    if (data.status !== "paid") {
-      logger.warn("Order not paid", {
-        requestId,
-        orderId: data.orderId,
-        status: data.status,
-      });
-      throw new Error("Order not paid");
-    }
-
-    // Use either the session user ID or the custom data user ID
-    let actualUserId = data.userId ?? data.customData?.user_id;
-    const userEmail = data.userEmail ?? data.customData?.user_email;
-
-    if (!actualUserId && userEmail) {
-      const user = await findOrCreateUser(userEmail);
-      if (user) {
-        actualUserId = user.id;
-      }
-    }
-
-    if (!actualUserId) {
-      logger.error("No user ID or email found", {
-        requestId,
-        orderId: data.orderId,
-        userId: data.userId,
-        userEmail: data.userEmail,
-        customData: data.customData,
-      });
-      throw new Error("No user ID or email found");
-    }
-
-    // Check if this order already exists (duplicate prevention)
-    const existingPayment = await db.query.payments.findFirst({
-      where: eq(payments.orderId, data.orderId),
-    });
-
-    if (existingPayment) {
-      logger.info("Payment already exists", {
-        requestId,
-        orderId: data.orderId,
-        paymentId: existingPayment.id,
-      });
-      return { success: true, paymentId: existingPayment.id };
-    }
-
-    // Create payment using the existing service method
-    const payment = await PaymentService.createPayment({
-      userId: actualUserId,
-      orderId: data.orderId,
-      amount: data.total,
-      status: "completed",
-      processor: "lemonsqueezy",
-      metadata: {
-        // Store product information at top level for easy access
-        productName: data.productName || "Unknown Product",
-        product_name: data.productName || "Unknown Product",
-
-        // Store order details
-        orderIdentifier: data.orderIdentifier,
-        userEmail: data.userEmail ?? data.customData?.user_email,
-        customData: data.customData,
-      },
-    });
-
-    if (!payment) {
-      logger.error("Failed to create payment", {
-        requestId,
-        orderId: data.orderId,
-        userId: actualUserId,
-      });
-      throw new Error("Failed to create payment");
-    }
-
-    const processingTime = Date.now() - startTime;
-    logger.info("LemonSqueezy payment created successfully", {
-      requestId,
-      orderId: data.orderId,
-      userId: actualUserId,
-      paymentId: payment.id,
-      processingTime,
-    });
-
-    return { success: true, paymentId: payment.id };
-  } catch (error) {
-    const processingTime = Date.now() - startTime;
-    logger.error("Error creating LemonSqueezy payment", {
-      requestId,
-      error: error instanceof Error ? error.message : String(error),
-      stack: error instanceof Error ? error.stack : undefined,
-      processingTime,
-    });
-    throw error;
-  }
-}
+/** Payment provider id to the table row that configures it. */
+const PROVIDER_FEATURES = {
+  polar: "POLAR",
+  stripe: "STRIPE",
+} as const satisfies Record<string, FeatureKey>;
 
 /**
  * Server action to generate a Polar checkout URL
  */
-export async function createPolarCheckoutUrl(
-  productId: string,
-  metadata?: {
-    userId?: string;
-    userEmail?: string;
-    userName?: string;
-    [key: string]: any;
-  }
-): Promise<{ success: boolean; url?: string; message?: string }> {
-  try {
-    const session = await getSession();
-    if (!session?.user?.id) throw new Error("User not authenticated");
+export const createPolarCheckoutUrl = withFeature(
+  "POLAR",
+  (): { success: boolean; url?: string; message?: string } => ({
+    success: false,
+    message: FEATURE_DISABLED_MESSAGE,
+  }),
+  async (
+    productId: string,
+    metadata?: {
+      userId?: string;
+      userEmail?: string;
+      userName?: string;
+      [key: string]: any;
+    }
+  ): Promise<{ success: boolean; url?: string; message?: string }> => {
+    try {
+      const session = await getSession();
+      if (!session?.user?.id) throw new Error("User not authenticated");
 
-    const { createCheckoutUrl } = await import("@/lib/polar");
+      const { createCheckoutUrl } = await import("@/lib/polar");
 
-    // Extract user details and handle null values
-    const email = session.user.email ?? undefined;
-    const name = session.user.name ?? undefined;
+      // Extract user details and handle null values
+      const email = session.user.email ?? undefined;
+      const name = session.user.name ?? undefined;
 
-    const url = await createCheckoutUrl({
-      productId,
-      email,
-      userId: session.user.id,
-      metadata: {
+      const url = await createCheckoutUrl({
+        productId,
+        email,
         userId: session.user.id,
-        userEmail: email,
-        userName: name,
-        ...metadata,
-      },
-    });
+        metadata: {
+          userId: session.user.id,
+          userEmail: email,
+          userName: name,
+          ...metadata,
+        },
+      });
 
-    if (!url) {
+      if (!url) {
+        return {
+          success: false,
+          message: "Failed to generate checkout URL",
+        };
+      }
+
+      return { success: true, url };
+    } catch (error) {
+      console.error("Error creating Polar checkout URL:", error);
       return {
         success: false,
         message: "Failed to generate checkout URL",
       };
     }
-
-    return { success: true, url };
-  } catch (error) {
-    console.error("Error creating Polar checkout URL:", error);
-    return {
-      success: false,
-      message: "Failed to generate checkout URL",
-    };
   }
-}
+);
 
 /**
  * Server action to import payments from a specific provider or all providers
@@ -486,23 +327,41 @@ export async function refreshAllPayments(): Promise<{
   }
 }
 
-export async function createPayment(_data: {
-  provider: "stripe" | "lemonsqueezy" | "polar";
-  email?: string;
-  productId?: string;
-  variantId?: string;
-  productName?: string;
-  amount?: number;
-}): Promise<{ success: boolean; error?: string; url?: string }> {
-  try {
-    const _session = await getSession();
-    // TODO: Implement the rest of the function
-    return { success: false, error: "Not implemented" };
-  } catch (error) {
-    console.error("Error creating payment:", error);
-    throw new Error("Failed to create payment");
+export const createPayment = withFeature(
+  // Guarded even though the body is still a stub, so whoever fills it in
+  // inherits the refusal instead of having to remember it.
+  (data: { provider: "stripe" | "polar" }) => PROVIDER_FEATURES[data.provider],
+  (): { success: boolean; error?: string; url?: string } => ({
+    success: false,
+    error: FEATURE_DISABLED_MESSAGE,
+  }),
+  async (_data: {
+    provider: "stripe" | "polar";
+    email?: string;
+    productId?: string;
+    variantId?: string;
+    productName?: string;
+    amount?: number;
+  }): Promise<{ success: boolean; error?: string; url?: string }> => {
+    try {
+      // Session required before the body exists, for the same reason the
+      // feature guard above is. This stub takes `email` and `amount` from the
+      // caller, which is exactly the shape that made
+      // the removed Lemon Squeezy payment action a hole (LAC-5209); whoever implements it
+      // should have to delete a check rather than remember to add one.
+      const session = await getSession();
+      if (!session?.user?.id) {
+        return { success: false, error: "Not authenticated" };
+      }
+
+      // TODO: Implement the rest of the function
+      return { success: false, error: "Not implemented" };
+    } catch (error) {
+      console.error("Error creating payment:", error);
+      throw new Error("Failed to create payment");
+    }
   }
-}
+);
 
 export async function importPaymentsFromAllProviders() {
   try {

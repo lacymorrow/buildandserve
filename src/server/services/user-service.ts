@@ -30,12 +30,14 @@ import { and, eq } from "drizzle-orm";
 import { buildTimeFeatures } from "@/config/features-config";
 import { logger } from "@/lib/logger";
 import { db } from "@/server/db";
+import { PUBLIC_USER_COLUMNS } from "@/server/db/public-user-columns";
 import type { User } from "@/server/db/schema";
 import { projectMembers, teamMembers, userFiles, users } from "@/server/db/schema";
 import { apiKeyService } from "./api-key-service";
 import { BaseService } from "./base-service";
 import { PaymentService } from "./payment-service";
 import { teamService } from "./team-service";
+import { findUserByEmail, userByEmailOrder } from "./user-identity";
 
 /**
  * Service for managing users, their teams, and associated data
@@ -93,10 +95,17 @@ export class UserService extends BaseService<typeof users> {
     // Normalize email for consistent matching
     const normalizedEmail = authUser.email.toLowerCase();
 
-    // First, look up by email (email is the canonical identifier)
-    let dbUser = await db.query.users.findFirst({
-      where: eq(users.email, normalizedEmail),
-    });
+    /*
+     * Look up by email: the email is the canonical identifier here, because
+     * the id the caller hands us is not reliably one of ours. Credentials
+     * sign-in passes Payload's user id and OAuth passes the provider's
+     * profile id, neither of which is a `shipkit_user.id`.
+     *
+     * Ordered, because `shipkit_user.email` has no unique index on production
+     * and four emails there have more than one row, so an unordered
+     * `findFirst` picked which account this was at random (LAC-5087).
+     */
+    let dbUser = await findUserByEmail(normalizedEmail);
 
     if (!dbUser) {
       // No user with this email - create new user.
@@ -152,10 +161,19 @@ export class UserService extends BaseService<typeof users> {
           updateData.image = authUser.image;
         }
 
+        /*
+         * Keyed on the row we just found, not on `authUser.id`. Those are
+         * different values whenever the caller's id is not a
+         * `shipkit_user.id`, which is every credentials sign-in, where it is
+         * Payload's id. This update then matched no row at all, so the
+         * profile silently never changed. Worse, an id that *did* collide
+         * with some other account would have written this user's name and
+         * image onto it (LAC-5087).
+         */
         const [updatedUser] = await db
           .update(users)
           .set(updateData)
-          .where(eq(users.id, authUser.id))
+          .where(eq(users.id, dbUser.id))
           .returning();
 
         if (updatedUser) {
@@ -193,7 +211,7 @@ export class UserService extends BaseService<typeof users> {
             team: true,
             members: {
               with: {
-                user: true,
+                user: { columns: PUBLIC_USER_COLUMNS },
               },
             },
           },
@@ -219,7 +237,7 @@ export class UserService extends BaseService<typeof users> {
           with: {
             members: {
               with: {
-                user: true,
+                user: { columns: PUBLIC_USER_COLUMNS },
               },
             },
           },
@@ -238,9 +256,7 @@ export class UserService extends BaseService<typeof users> {
       throw new Error("Database is not initialized");
     }
 
-    return db.query.users.findFirst({
-      where: eq(users.email, email.toLowerCase()),
-    });
+    return findUserByEmail(email);
   }
 
   /**
@@ -330,7 +346,7 @@ export class UserService extends BaseService<typeof users> {
     return db.query.teamMembers.findMany({
       where: eq(teamMembers.teamId, teamId),
       with: {
-        user: true,
+        user: { columns: PUBLIC_USER_COLUMNS },
       },
     });
   }
@@ -348,7 +364,7 @@ export class UserService extends BaseService<typeof users> {
     return db.query.projectMembers.findMany({
       where: eq(projectMembers.projectId, projectId),
       with: {
-        user: true,
+        user: { columns: PUBLIC_USER_COLUMNS },
       },
     });
   }
@@ -494,9 +510,13 @@ export class UserService extends BaseService<typeof users> {
     // Use a transaction to prevent race conditions
     return await db
       .transaction(async (tx) => {
-        // First, try to find the user within the transaction
+        // First, try to find the user within the transaction. Ordered for the
+        // same reason as `ensureUserExists`: duplicate rows per email exist on
+        // production, so an unordered `findFirst` picks one at random and this
+        // one decides which account a payment lands on (LAC-5087).
         let user = await tx.query.users.findFirst({
           where: eq(users.email, normalizedEmail),
+          orderBy: userByEmailOrder(),
         });
 
         if (user) {

@@ -41,7 +41,6 @@ ShipKit supports multiple auth providers out of the box. Swap providers without 
 
 ### Payments
 Integrated billing and subscription management. Configure your provider and start accepting payments.
-- Lemon Squeezy: Merchant of record, handles tax and compliance globally.
 - Stripe: Full-featured payment processing with subscriptions, invoices, and more.
 - Polar: Open-source-friendly monetization platform.
 
@@ -127,7 +126,7 @@ Create new routes in `src/app/`. Use the `(app)` group for authenticated app pag
 Set the `AUTH_PROVIDER` environment variable to your chosen provider (`authjs`, `better-auth`, `clerk`, `supabase`, or `stack`). ShipKit's auth abstraction layer handles the rest. Provider-specific configuration goes in `src/server/auth/`.
 
 ### Switching Payment Providers
-Set the `PAYMENT_PROVIDER` environment variable (`stripe`, `lemonsqueezy`, or `polar`). Configure API keys and webhook secrets. Product and pricing definitions live in `src/config/pricing.ts`.
+Set the `PAYMENT_PROVIDER` environment variable (`stripe` or `polar`). Configure API keys and webhook secrets. Product and pricing definitions live in `src/config/pricing.ts`.
 
 ### Adding UI Components
 Run `bunx shadcn@latest add <component>` to add new Shadcn/UI components. They install into `src/components/ui/`.

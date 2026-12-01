@@ -1,10 +1,15 @@
 import type { CollectionConfig } from "payload";
 import { buildTimeFeatures } from "@/config/features-config";
+import { adminsOnly, anyone } from "../access";
 
 export const Media: CollectionConfig = {
   slug: "media",
   access: {
-    read: () => true,
+    // Uploads are served to anonymous visitors by URL.
+    read: anyone,
+    create: adminsOnly,
+    update: adminsOnly,
+    delete: adminsOnly,
   },
   fields: [
     {

@@ -4,10 +4,22 @@ import { routes } from "@/config/routes";
 import { STATUS_CODES } from "@/config/status-codes";
 import { logger } from "@/lib/logger";
 import { db } from "@/server/db";
+import { PUBLIC_USER_COLUMNS } from "@/server/db/public-user-columns";
 import { teamMembers, teams, users } from "@/server/db/schema";
+import { assertMayChangeMember } from "@/server/member-role-guard";
 import type { TeamType } from "@/types/team";
 import { BaseService } from "./base-service";
 import { ErrorService } from "./error-service";
+
+/**
+ * Team roles that may rename or delete a team and manage its membership.
+ *
+ * `createTeam` and `createPersonalTeam` both seat the creator as `owner`;
+ * `admin` is here so an install that promotes a second manager does not have to
+ * hand out ownership to do it. Everything else is a plain member: it can read
+ * the team and create projects in it, and it cannot reshape it.
+ */
+export const TEAM_MANAGE_ROLES = ["owner", "admin"] as const;
 
 export class TeamService extends BaseService<typeof teams> {
   constructor() {
@@ -16,6 +28,100 @@ export class TeamService extends BaseService<typeof teams> {
       idField: "id",
       softDelete: true,
     });
+  }
+
+  /**
+   * The caller's role in a team, or null when they are not a member.
+   *
+   * Reads the membership row rather than trusting anything the caller said
+   * about itself. A soft-deleted team has no live membership for this purpose.
+   */
+  async getTeamRole(teamId: string, userId: string): Promise<string | null> {
+    if (!db) {
+      logger.warn("Database not initialized", { teamId, userId });
+      return null;
+    }
+
+    const membership = await db.query.teamMembers.findFirst({
+      where: and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, userId)),
+      with: { team: true },
+    });
+
+    if (!membership || membership.team?.deletedAt !== null) {
+      return null;
+    }
+
+    return membership.role;
+  }
+
+  /**
+   * Asserts that `userId` holds one of `allowedRoles` in `teamId`, and returns
+   * the role. Throws a `FORBIDDEN` AppError otherwise.
+   *
+   * A session proves who is calling and nothing else, so this is the half of
+   * the check that stops any signed-in user from deleting any team (LAC-5238).
+   *
+   * Fails closed with no database. The `if (!db)` branches elsewhere in this
+   * file fall back to per-request local storage, which cannot answer an
+   * authorization question for a real caller, so refusing is the only safe
+   * reading of "I don't know".
+   */
+  async requireTeamRole(
+    teamId: string,
+    userId: string,
+    allowedRoles: readonly string[] = TEAM_MANAGE_ROLES
+  ): Promise<string> {
+    const role = await this.getTeamRole(teamId, userId);
+
+    if (!role || !allowedRoles.includes(role)) {
+      logger.warn("Refused a team mutation for a caller without the role", {
+        teamId,
+        userId,
+        role,
+        allowedRoles,
+      });
+      // Deliberately the same refusal whether the team is missing, the caller
+      // is not a member, or the caller is a member at too low a role. The
+      // difference is a membership oracle for team ids an attacker has.
+      throw ErrorService.createError("FORBIDDEN", "You do not have access to that team");
+    }
+
+    return role;
+  }
+
+  /**
+   * Asserts that `userId` is a member of `teamId` at any role, and returns the
+   * role. For actions a plain member may take, such as creating a project.
+   */
+  async requireTeamMembership(teamId: string, userId: string): Promise<string> {
+    const role = await this.getTeamRole(teamId, userId);
+
+    if (!role) {
+      logger.warn("Refused a team action for a non-member", { teamId, userId });
+      throw ErrorService.createError("FORBIDDEN", "You do not have access to that team");
+    }
+
+    return role;
+  }
+
+  /**
+   * Asserts that a caller already holding `callerRole` in `teamId` may set
+   * `targetUserId`'s role to `nextRole`, or remove them when `nextRole` is
+   * null. Throws a `FORBIDDEN` AppError otherwise.
+   *
+   * Call this after `requireTeamRole`, never instead of it: it answers what the
+   * caller may do to this particular member, and assumes the caller has already
+   * been proved a manager of the team.
+   */
+  async requireMemberChangeAllowed(
+    teamId: string,
+    callerRole: string,
+    targetUserId: string,
+    nextRole: string | null = null
+  ): Promise<void> {
+    const targetRole = await this.getTeamRole(teamId, targetUserId);
+
+    assertMayChangeMember({ callerRole, targetRole, nextRole, resource: "team" });
   }
 
   /**
@@ -31,9 +137,11 @@ export class TeamService extends BaseService<typeof teams> {
     try {
       logger.debug("Creating personal team for user", { userId });
 
-      // First check if user exists
+      // First check if user exists. Only the `if (!user)` below reads this, so
+      // an id is the whole requirement.
       const user = await db.query.users.findFirst({
         where: eq(users.id, userId),
+        columns: { id: true },
       });
 
       if (!user) {
@@ -81,9 +189,11 @@ export class TeamService extends BaseService<typeof teams> {
           })
           .returning();
 
-        // Get the user data to construct the complete response
+        // Get the user data to construct the complete response. Unfiltered,
+        // this embedded the password hash in what every caller gets back.
         const user = await tx.query.users.findFirst({
           where: eq(users.id, userId),
+          columns: PUBLIC_USER_COLUMNS,
         });
 
         if (!user) {
@@ -218,7 +328,7 @@ export class TeamService extends BaseService<typeof teams> {
         with: {
           members: {
             with: {
-              user: true,
+              user: { columns: PUBLIC_USER_COLUMNS },
             },
           },
         },
@@ -269,9 +379,12 @@ export class TeamService extends BaseService<typeof teams> {
         })
         .returning();
 
-      // Get the user data to construct the complete response
+      // Get the user data to construct the complete response. The `createTeam`
+      // Server Action returns this object to the `"use client"` teams page, so
+      // every column selected here is serialized to a browser.
       const user = await tx.query.users.findFirst({
         where: eq(users.id, userId),
+        columns: PUBLIC_USER_COLUMNS,
       });
 
       if (!user) {
@@ -314,11 +427,14 @@ export class TeamService extends BaseService<typeof teams> {
         return [];
       }
 
+      // No `user` relation. The `.map` below returns `{ team, role }` and
+      // drops it, so the only thing it ever did was read a password hash out
+      // of the database and throw it away — on the request path behind
+      // `/api/teams`, the dashboard layout and the projects sidebar.
       const userTeams = await db.query.teamMembers.findMany({
         where: eq(teamMembers.userId, userId),
         with: {
           team: true,
-          user: true,
         },
       });
 
@@ -428,7 +544,7 @@ export class TeamService extends BaseService<typeof teams> {
     return db.query.teamMembers.findMany({
       where: eq(teamMembers.teamId, teamId),
       with: {
-        user: true,
+        user: { columns: PUBLIC_USER_COLUMNS },
       },
     });
   }
@@ -455,7 +571,7 @@ export class TeamService extends BaseService<typeof teams> {
       with: {
         members: {
           with: {
-            user: true,
+            user: { columns: PUBLIC_USER_COLUMNS },
           },
         },
       },

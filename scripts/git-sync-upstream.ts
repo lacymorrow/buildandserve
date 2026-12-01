@@ -7,6 +7,7 @@ import {
   runCommand,
   verifyCurrentBranch,
 } from "./utils/git";
+import { mergeUpstream } from "./utils/registry-unit";
 
 // Configuration
 const UPSTREAM_REMOTE = "upstream";
@@ -81,6 +82,14 @@ function ensureUpstreamRemote(): void {
   }
 }
 
+function reportMerge(result: { stripped: boolean }): void {
+  if (result.stripped) {
+    console.info(
+      "registry.json is absent here, so the shadcn registry files were left out of the merge."
+    );
+  }
+}
+
 async function syncUpstream(options: SyncOptions): Promise<void> {
   console.info("Syncing from upstream...");
 
@@ -105,7 +114,7 @@ async function syncUpstream(options: SyncOptions): Promise<void> {
         console.info(
           `Merging changes from ${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH} into ${tempBranch}...`
         );
-        runCommand(`git merge ${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}`);
+        reportMerge(mergeUpstream(process.cwd(), `${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}`));
 
         // Create and push PR
         runCommand(`git push -u origin ${tempBranch}`);
@@ -127,7 +136,7 @@ async function syncUpstream(options: SyncOptions): Promise<void> {
 
       // Merge upstream changes directly
       console.info(`Merging changes from ${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}...`);
-      runCommand(`git merge ${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}`);
+      reportMerge(mergeUpstream(process.cwd(), `${UPSTREAM_REMOTE}/${UPSTREAM_BRANCH}`));
     }
 
     console.info("Update from upstream completed successfully.");

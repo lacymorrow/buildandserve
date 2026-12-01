@@ -10,7 +10,7 @@ import { rateLimitService, rateLimits } from "@/server/services/rate-limit-servi
 import { getVercelAccessToken } from "@/server/services/vercel/vercel-service";
 
 // Constants
-const SHIPKIT_REPO = `${siteConfig.repo.owner}/${siteConfig.repo.name}`;
+const SHIPKIT_REPO = `${siteConfig.deliveryRepo.owner}/${siteConfig.deliveryRepo.name}`;
 const POLLING_INTERVAL_MS = 10000; // 10 seconds
 const MAX_DEPLOYMENT_POLL_ATTEMPTS = 18; // Poll for up to ~3 minutes
 const STALE_DEPLOYMENT_MS = 10 * 60 * 1000; // 10 minutes — deployments older than this are considered stale
@@ -740,8 +740,8 @@ class DeploymentService {
 
       const githubService = createGitHubTemplateService(githubToken);
       const result = await githubService.checkPendingInvitation(
-        siteConfig.repo.owner,
-        siteConfig.repo.name
+        siteConfig.deliveryRepo.owner,
+        siteConfig.deliveryRepo.name
       );
 
       return {

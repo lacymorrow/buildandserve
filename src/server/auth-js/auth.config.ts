@@ -10,8 +10,10 @@ import { users } from "@/server/db/schema";
 import { isAdmin } from "@/server/services/admin-service";
 import {
   grantGitHubAccess,
+  isGitHubCredentialRejected,
   pendingCollaboratorEmail,
 } from "@/server/services/github/github-service";
+import { findUserByEmail, findUsersByEmail } from "@/server/services/user-identity";
 import { userService } from "@/server/services/user-service";
 import type { User } from "@/types/user";
 
@@ -100,16 +102,18 @@ export const authOptions: NextAuthConfig = {
        * first-time sign-up links to nothing, so there is nothing to steal.
        */
       if (account && account.provider !== "credentials" && user.email) {
-        const existing = await db?.query.users.findFirst({
-          where: eq(users.email, user.email.toLowerCase()),
-          columns: { id: true },
-        });
+        /*
+         * Every row, not the first one. `shipkit_user.email` has no unique
+         * index on production, so an unordered `findFirst` here returned one
+         * of several possible owners and the `existing.id !== user.id`
+         * comparison below came out differently depending on which (LAC-5087).
+         * The question is whether *any* account other than this one already
+         * holds the address.
+         */
+        const existingOwners = await findUsersByEmail(user.email);
+        const ownedByAnotherAccount = existingOwners.some((owner) => owner.id !== user.id);
 
-        if (
-          existing &&
-          existing.id !== user.id &&
-          !providerAssertsVerifiedEmail(account.provider, profile)
-        ) {
+        if (ownedByAnotherAccount && !providerAssertsVerifiedEmail(account.provider, profile)) {
           logger.warn("Refused to link OAuth account: provider did not verify the email", {
             provider: account.provider,
             email: user.email,
@@ -161,10 +165,11 @@ export const authOptions: NextAuthConfig = {
           try {
             // When linking accounts, user.id is the GitHub profile ID, not the database user ID
             // We need to find the existing user by email to update the correct record
-            const existingUser = await db?.query.users.findFirst({
-              where: eq(users.email, user.email),
-              columns: { id: true },
-            });
+            // Ordered, and lowercased. This was an unordered `findFirst` on
+            // the raw address, so it both missed rows stored lowercase and
+            // picked arbitrarily among duplicates. Its answer is the row the
+            // GitHub username gets written to (LAC-5087).
+            const existingUser = await findUserByEmail(user.email);
 
             const targetUserId = existingUser?.id ?? user.id;
 
@@ -203,19 +208,41 @@ export const authOptions: NextAuthConfig = {
               });
             }
 
-            // Grant repository access
+            /*
+             * Grant repository access.
+             *
+             * `entitled-user`, not an unconditional grant. GitHub is a full
+             * sign-in provider here, not a link-only one, so this callback runs
+             * for any GitHub account that clicks "Sign in with GitHub"; granting
+             * on arrival handed every free account read access to the private
+             * repo (LAC-5049). The service verifies the purchase.
+             */
             try {
-              await grantGitHubAccess({ githubUsername });
+              await grantGitHubAccess({
+                githubUsername,
+                authority: { kind: "entitled-user", userId: targetUserId },
+              });
               logger.info("Granted GitHub repository access", {
                 userId: targetUserId,
                 githubUsername,
               });
             } catch (grantError) {
+              const credentialRejected = isGitHubCredentialRejected(grantError);
               logger.error("Failed to grant GitHub repository access", {
                 userId: targetUserId,
                 githubUsername,
+                // credential_rejected means GITHUB_ACCESS_TOKEN is dead and no
+                // buyer can be granted access until it is rotated. Blocking
+                // sign-in on it would be worse than letting them in, so the
+                // download page reports the real state instead (LAC-5194).
+                reason: credentialRejected ? "credential_rejected" : "grant_failed",
                 error: grantError instanceof Error ? grantError.message : "Unknown error",
               });
+              if (credentialRejected) {
+                logger.error(
+                  "GITHUB_ACCESS_TOKEN was rejected by GitHub; repository access grants are failing for every user until it is rotated"
+                );
+              }
               // Don't fail sign-in if repo access fails
             }
           } catch (error) {
@@ -307,8 +334,14 @@ export const authOptions: NextAuthConfig = {
         token.name = user.name;
         token.email = user.email;
 
-        // Check admin status during login and cache in token
-        token.isAdmin = await isAdmin({ email: user.email, userId: user.id });
+        /*
+         * Admin status is deliberately not written to the token (LAC-5096).
+         * Auth.js only passes `user` at sign-in, so anything computed here is
+         * a snapshot taken then, and the session `maxAge` is 30 days: a claim
+         * cached here outlived a revoked grant by up to a month and missed a
+         * new one entirely. The `session` callback resolves it per request
+         * instead.
+         */
 
         // Ensure avatar and other optional properties are persisted on JWT sessions
         const typedUser = user as User;
@@ -359,14 +392,10 @@ export const authOptions: NextAuthConfig = {
         // Fetch the updated user from database by email (user.id may be GitHub profile ID, not DB ID)
         // The signIn callback already stored the username, so we just need to retrieve it
         try {
-          const updatedUser = await db?.query.users.findFirst({
-            where: eq(users.email, user.email),
-            columns: {
-              id: true,
-              githubUsername: true,
-              metadata: true,
-            },
-          });
+          // Same fix as the signIn callback above: ordered and lowercased,
+          // because this row's id is what the metadata write below targets
+          // (LAC-5087).
+          const updatedUser = await findUserByEmail(user.email);
 
           if (updatedUser?.githubUsername) {
             token.githubUsername = updatedUser.githubUsername;
@@ -406,16 +435,16 @@ export const authOptions: NextAuthConfig = {
         }
       }
 
-      // Handle direct GitHub username updates passed from session update
-      // This is critical for UI updates when connecting or disconnecting GitHub
-      if (session?.user?.githubUsername !== undefined) {
-        token.githubUsername = session.user.githubUsername;
-      }
-
-      // Handle account updates directly from session
-      if (session?.user?.accounts) {
-        token.accounts = session.user.accounts;
-      }
+      /*
+       * `session` here is the raw body of a client `POST /api/auth/session`,
+       * so nothing in it is trustworthy. `githubUsername` and `accounts` used
+       * to be copied straight into the token from it, which let a user forge a
+       * linked GitHub account and an arbitrary username, and
+       * `connectGitHub()` then invited that username to the private repo
+       * (LAC-5034). Both fields are read back from the database in the
+       * `session` callback below instead; connecting or disconnecting GitHub
+       * still shows up on the next session read.
+       */
 
       // Handle Payload token updates in session
       if (session?.payloadToken && typeof session.payloadToken === "string") {
@@ -423,6 +452,14 @@ export const authOptions: NextAuthConfig = {
       }
 
       // Handle updates
+      /*
+       * INVARIANT: this allowlist must never grow to include `email`, `id` or
+       * `role`. The `session` argument here is raw client JSON from a
+       * `useSession().update()` call, not server state. The session callback
+       * resolves admin status by looking up `session.user.email` (LAC-5096),
+       * so letting a client write `token.email` would let it ask for someone
+       * else's admin status. Keep identity fields out; profile fields are fine.
+       */
       if (trigger === "update" && session) {
         if (session.theme) token.theme = session.theme;
         if (session.name) token.name = session.name;
@@ -462,11 +499,8 @@ export const authOptions: NextAuthConfig = {
           : undefined;
         session.user.metadata = token.metadata as string | null;
         session.user.isGuest = token.isGuest as boolean | undefined;
-        session.user.isAdmin = token.isAdmin as boolean | undefined;
-        session.user.accounts = token.accounts as {
-          provider: string;
-          providerAccountId: string;
-        }[];
+        // `isAdmin` and `accounts` are deliberately not read off the token:
+        // both are resolved below.
         if (token.payloadToken && typeof token.payloadToken === "string" && !token.isGuest) {
           session.user.payloadToken = token.payloadToken;
         }
@@ -486,29 +520,69 @@ export const authOptions: NextAuthConfig = {
         session.user.githubUsername = typedUser.githubUsername ?? session.user.githubUsername;
         session.user.createdAt = typedUser.createdAt ?? session.user.createdAt;
         session.user.updatedAt = typedUser.updatedAt ?? session.user.updatedAt;
-        // Check admin status for database sessions
-        session.user.isAdmin = await isAdmin({
-          email: typedUser.email,
-          userId: typedUser.id,
-        });
-        // Accounts will be fetched below
+        // Admin status and accounts are resolved below, for both strategies.
       }
 
-      // If token didn't have accounts and we have a user from database, fetch accounts
-      // Skip this for guest users as they don't have database entries
-      if (!session.user.accounts && user && !session.user.isGuest) {
-        // Fetch user accounts from database
+      /*
+       * Admin status is resolved here, on every session read, rather than read
+       * off the token (LAC-5096). `admin-service.isAdmin()` is the single
+       * source of truth and every real gate already calls it per request
+       * ((admin)/layout.tsx, the admin server actions, the admin and download
+       * routes); only the Admin entry in the user menu read the token copy, so
+       * a user who lost admin kept a menu entry that bounced them home, and a
+       * user who gained it saw nothing until the next sign-in.
+       *
+       * Guests have no row and can never be admins, so they skip the lookup,
+       * as does a session with no email to look up. A failure answers false:
+       * hiding an entry is better than breaking every session read, and better
+       * than showing an entry on an error.
+       */
+      session.user.isAdmin = false;
+      if (session.user.email && !session.user.isGuest) {
         try {
-          const accounts = await db?.query.accounts.findMany({
-            where: (accounts, { eq }) => eq(accounts.userId, user.id),
-            columns: {
-              provider: true,
-              providerAccountId: true,
+          session.user.isAdmin = await isAdmin({
+            email: session.user.email,
+            userId: session.user.id,
+          });
+        } catch (error) {
+          logger.error("Could not resolve admin status for session", {
+            userId: session.user.id,
+            error: error instanceof Error ? error.message : "Unknown error",
+          });
+        }
+      }
+
+      /*
+       * The GitHub username and the linked accounts are read from the
+       * database, not from the token, so that connecting or disconnecting a
+       * provider shows up on the next request and so that neither can be
+       * forged through the client-supplied `update()` payload (LAC-5034).
+       * Keyed off `session.user.id` rather than the `user` argument: Auth.js
+       * only passes `user` under the database strategy, and a
+       * credentials-enabled deployment now runs on jwt (see
+       * `resolveSessionStrategy`). Guests have no database row to look up.
+       */
+      if (session.user.id && !session.user.isGuest) {
+        try {
+          const userId = session.user.id;
+          const record = await db?.query.users.findFirst({
+            where: eq(users.id, userId),
+            columns: { githubUsername: true },
+            with: {
+              accounts: {
+                columns: {
+                  provider: true,
+                  providerAccountId: true,
+                },
+              },
             },
           });
 
-          if (accounts) {
-            session.user.accounts = accounts;
+          // No row (or no database at all) leaves whatever sign-in put on the
+          // token; there is no client-supplied value left to prefer.
+          if (record) {
+            session.user.githubUsername = record.githubUsername;
+            session.user.accounts = record.accounts;
           }
         } catch (error) {
           console.error("Error fetching user accounts:", error);

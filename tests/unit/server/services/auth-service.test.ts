@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => {
     getPayloadClient: vi.fn(),
     envFlags: { NEXT_PUBLIC_FEATURE_PAYLOAD_ENABLED: false },
     ensureUserExists: vi.fn(),
+    findUserByEmail: vi.fn(),
+    findUsersByEmail: vi.fn(),
     signIn: vi.fn(),
     signOut: vi.fn(),
     dbDeleteWhere: vi.fn(),
@@ -42,6 +44,11 @@ vi.mock("@/server/services/user-service", () => ({
   userService: { ensureUserExists: mocks.ensureUserExists },
 }));
 
+vi.mock("@/server/services/user-identity", () => ({
+  findUserByEmail: mocks.findUserByEmail,
+  findUsersByEmail: mocks.findUsersByEmail,
+}));
+
 // `db.update()` re-applies dbSet's implementation on every call, so the chain
 // survives the vi.resetAllMocks() in beforeEach. Relies on Vitest >=2 keeping
 // the impl passed to vi.fn(impl) across mockReset.
@@ -59,6 +66,7 @@ vi.mock("@/lib/logger", () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
+import { logger } from "@/lib/logger";
 import { AuthService } from "@/server/services/auth-service";
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -73,6 +81,8 @@ describe("AuthService", () => {
     vi.resetAllMocks();
     mocks.envFlags.NEXT_PUBLIC_FEATURE_PAYLOAD_ENABLED = false;
     mocks.ensureUserExists.mockResolvedValue({});
+    // No duplicate Shipkit rows for the email unless a test says so (LAC-5087 refuses those).
+    mocks.findUsersByEmail.mockResolvedValue([]);
     mocks.dbDeleteWhere.mockResolvedValue(undefined);
     mocks.dbUpdateWhere.mockResolvedValue(undefined);
     withoutPayload();
@@ -106,6 +116,8 @@ describe("AuthService", () => {
       expect(arg.data.email).toBe("a@example.com");
       // throwaway random password, 16 bytes hex
       expect(arg.data.password).toMatch(/^[0-9a-f]{32}$/);
+      // LAC-5082: a synced user is never a CMS admin
+      expect(arg.data.role).toBe("user");
       // name falls back to email when null
       expect(mocks.ensureUserExists).toHaveBeenCalledWith({
         id: "u1",
@@ -285,17 +297,42 @@ describe("AuthService", () => {
       await expect(AuthService.validateCredentials(good)).rejects.toThrow(AUTH_ERROR_MSG);
     });
 
-    it("throws CREDENTIALS (not a distinct error) when the email is unknown, so callers cannot enumerate users", async () => {
+    // There is no existence pre-check any more (LAC-4776 part 3). `payload.login`
+    // is reached for every email, so the unknown-email path still pays for a
+    // password comparison and is not measurably faster than a wrong password.
+    it("throws CREDENTIALS for an unknown email without short-circuiting ahead of payload.login", async () => {
       withPayload();
-      mocks.payload.find.mockResolvedValue({ docs: [] });
+      mocks.payload.login.mockRejectedValue(new Error("no such user"));
 
       await expect(AuthService.validateCredentials(good)).rejects.toThrow(CREDENTIALS_MSG);
-      expect(mocks.payload.login).not.toHaveBeenCalled();
+      expect(mocks.payload.login).toHaveBeenCalledTimes(1);
+      expect(mocks.payload.find).not.toHaveBeenCalled();
+    });
+
+    it("logs the real cause when login fails, while still reporting only CREDENTIALS", async () => {
+      withPayload();
+      const cause = new Error("Client network socket disconnected before secure TLS connection");
+      mocks.payload.login.mockRejectedValue(cause);
+
+      await expect(AuthService.validateCredentials(good)).rejects.toThrow(CREDENTIALS_MSG);
+      expect(logger.error).toHaveBeenCalledWith(
+        "Credentials login failed",
+        expect.objectContaining({ email: good.email, error: cause })
+      );
+    });
+
+    // LAC-5021 traced a dead database to "Invalid email or password." because the
+    // catch around payload.login also covered the Shipkit sync that follows it.
+    it("maps a post-login sync failure to AUTH_ERROR, not CREDENTIALS", async () => {
+      withPayload();
+      mocks.payload.login.mockResolvedValue({ user: { id: 1, email: good.email }, token: "t" });
+      mocks.ensureUserExists.mockRejectedValue(new Error("ECONNRESET"));
+
+      await expect(AuthService.validateCredentials(good)).rejects.toThrow(AUTH_ERROR_MSG);
     });
 
     it("throws CREDENTIALS when Payload login rejects (wrong password)", async () => {
       withPayload();
-      mocks.payload.find.mockResolvedValue({ docs: [{ id: "u1" }] });
       mocks.payload.login.mockRejectedValue(new Error("bad password"));
 
       await expect(AuthService.validateCredentials(good)).rejects.toThrow(CREDENTIALS_MSG);
@@ -304,40 +341,58 @@ describe("AuthService", () => {
 
     it("throws CREDENTIALS when login returns no user", async () => {
       withPayload();
-      mocks.payload.find.mockResolvedValue({ docs: [{ id: "u1" }] });
       mocks.payload.login.mockResolvedValue({});
 
       await expect(AuthService.validateCredentials(good)).rejects.toThrow(CREDENTIALS_MSG);
     });
 
-    it("maps unexpected lookup errors to AUTH_ERROR", async () => {
+    it("returns the Shipkit account id, not Payload's, and syncs the row on success", async () => {
       withPayload();
-      mocks.payload.find.mockRejectedValue(new Error("connection reset"));
-
-      await expect(AuthService.validateCredentials(good)).rejects.toThrow(AUTH_ERROR_MSG);
-    });
-
-    it("returns a stringified-id user with the payload token and syncs the Shipkit row on success", async () => {
-      withPayload();
-      mocks.payload.find.mockResolvedValue({ docs: [{ id: 7 }] });
       mocks.payload.login.mockResolvedValue({ user: { id: 7, email: good.email }, token: "jwt" });
+      mocks.findUsersByEmail.mockResolvedValue([{ id: "shipkit-7" }]);
+      mocks.ensureUserExists.mockResolvedValue({ id: "shipkit-7", email: good.email });
 
       const user = await AuthService.validateCredentials(good);
 
+      // `id` is the Shipkit account's, not Payload's 7. Returning Payload's id
+      // put a foreign id into the session and, via `ensureUserExists`, minted
+      // `shipkit_user` rows keyed on it (LAC-5087).
       expect(user).toEqual({
-        id: "7",
+        id: "shipkit-7",
         name: good.email,
         email: good.email,
         emailVerified: null,
         image: null,
         payloadToken: "jwt",
       });
+      // Exactly two keys, and the id is a fresh uuid rather than Payload's 7.
+      //
+      // `ensureUserExists` writes any defined `name` or `image` onto the row it
+      // finds, and the only values this call site has are the email address and
+      // `null`, so passing them rewrote `users.name` to the email and cleared
+      // the avatar on every sign-in. Harmless until this branch keyed the
+      // update on the row instead of on `authUser.id`, which armed it.
+      //
+      // The id is only read on the create branch, and offering Payload's id
+      // there is the provenance of the production rows "1" and "2" (LAC-5087).
+      // Nothing correlates the two tables by id, so it is a uuid now.
       expect(mocks.ensureUserExists).toHaveBeenCalledWith({
-        id: "7",
+        id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
         email: good.email,
-        name: good.email,
-        image: null,
       });
+      expect(mocks.ensureUserExists).not.toHaveBeenCalledWith(expect.objectContaining({ id: "7" }));
+    });
+
+    it("refuses to sign in when the email matches more than one Shipkit account", async () => {
+      // Four emails on production have duplicate rows (LAC-5087). Nothing in a
+      // Payload login says which of them it should authenticate as, and the row
+      // chosen would carry that account's payments, teams and files.
+      withPayload();
+      mocks.payload.login.mockResolvedValue({ user: { id: 7, email: good.email }, token: "jwt" });
+      mocks.findUsersByEmail.mockResolvedValue([{ id: "row-a" }, { id: "row-b" }]);
+
+      await expect(AuthService.validateCredentials(good)).rejects.toThrow(CREDENTIALS_MSG);
+      expect(mocks.ensureUserExists).not.toHaveBeenCalled();
     });
   });
 
@@ -375,6 +430,8 @@ describe("AuthService", () => {
 
       const createdId = mocks.payload.create.mock.calls[0]?.[0].data.id;
       expect(createdId).toMatch(UUID_V4);
+      // LAC-5082: registration must not hand out a /cms login
+      expect(mocks.payload.create.mock.calls[0]?.[0].data.role).toBe("user");
       expect(mocks.ensureUserExists).toHaveBeenCalledWith(
         expect.objectContaining({ id: createdId })
       );
@@ -385,18 +442,27 @@ describe("AuthService", () => {
       expect(result).toEqual({ ok: true, user: { id: createdId, email: "a@example.com" } });
     });
 
-    it("signUp (no redirect) returns ok:false when sign-in fails after creation", async () => {
+    /*
+     * This used to mock `signIn` as resolving `{ ok: false, error: "nope" }`
+     * and assert that shape came back out. Auth.js v5 never produces it on the
+     * server-action path: a refusal throws an AuthError and a success resolves
+     * to a plain destination string. The old assertion documented a contract
+     * that cannot occur, which is part of how the LAC-5021 class survived in
+     * two services at once. The real contract is that the throw propagates.
+     */
+    it("signUp (no redirect) propagates a sign-in failure after creation", async () => {
       withPayload();
       mocks.payload.find.mockResolvedValue({ docs: [] });
       mocks.payload.create.mockResolvedValue({ id: "i", email: "a@example.com" });
-      mocks.signIn.mockResolvedValue({ ok: false, error: "nope" });
+      mocks.signIn.mockRejectedValue(new Error("nope"));
 
-      const result = await AuthService.signUpWithCredentials({
-        email: "a@example.com",
-        password: "password123",
-        redirect: false,
-      });
-      expect(result).toEqual({ ok: false, error: "nope" });
+      await expect(
+        AuthService.signUpWithCredentials({
+          email: "a@example.com",
+          password: "password123",
+          redirect: false,
+        })
+      ).rejects.toThrow("nope");
     });
 
     it("signUp throws when Payload create returns nothing", async () => {
@@ -414,6 +480,60 @@ describe("AuthService", () => {
         AuthService.signInWithCredentials({ email: "bad", password: "x", redirect: false })
       ).rejects.toThrow(CREDENTIALS_MSG);
       expect(mocks.signIn).not.toHaveBeenCalled();
+    });
+
+    /*
+     * Regression cover for the LAC-5021 root cause QA caught on LAC-5023.
+     *
+     * Auth.js v4 named this option `callbackUrl`; v5 named it `redirectTo` and
+     * spreads anything else into the POST body, then computes
+     * `callbackUrl = redirectTo ?? headers.get("Referer") ?? "/"` and lets that
+     * win (`next-auth/lib/actions.js`). Passing the v4 name therefore sent every
+     * user back to whatever page they submitted from, which for /sign-in meant
+     * signing in and landing on /sign-in again. The option name is the contract.
+     */
+    const signInOptions = () => mocks.signIn.mock.calls[0]?.[1] ?? {};
+
+    it("signIn passes the destination as redirectTo, never as callbackUrl", async () => {
+      withPayload();
+      mocks.payload.find.mockResolvedValue({ docs: [{ id: "1", email: "a@example.com" }] });
+      mocks.payload.login.mockResolvedValue({
+        user: { id: "1", email: "a@example.com" },
+        token: "t",
+      });
+      mocks.signIn.mockResolvedValue("http://localhost:3000/dashboard");
+
+      const result = await AuthService.signInWithCredentials({
+        email: "a@example.com",
+        password: "password123",
+        redirect: false,
+        redirectTo: "/dashboard",
+      });
+
+      expect(signInOptions()).toMatchObject({ redirectTo: "/dashboard" });
+      expect(signInOptions()).not.toHaveProperty("callbackUrl");
+      // And the string Auth.js returns is the destination, not an object to
+      // read `.url` off. Reading `.url` yielded undefined and fell back home.
+      expect(result).toEqual({ ok: true, url: "http://localhost:3000/dashboard" });
+    });
+
+    it("signIn uses redirectTo on the redirecting path too", async () => {
+      withPayload();
+      mocks.payload.find.mockResolvedValue({ docs: [{ id: "1", email: "a@example.com" }] });
+      mocks.payload.login.mockResolvedValue({
+        user: { id: "1", email: "a@example.com" },
+        token: "t",
+      });
+
+      await AuthService.signInWithCredentials({
+        email: "a@example.com",
+        password: "password123",
+        redirect: true,
+        redirectTo: "/dashboard",
+      });
+
+      expect(signInOptions()).toMatchObject({ redirect: true, redirectTo: "/dashboard" });
+      expect(signInOptions()).not.toHaveProperty("callbackUrl");
     });
   });
 
@@ -442,6 +562,45 @@ describe("AuthService", () => {
         collection: "users",
         data: { email: "u@example.com" },
       });
+    });
+
+    // LAC-4776 part 1. A send failure only reaches this branch when the account
+    // exists, so reporting it to the caller is a direct existence oracle.
+    it("returns ok:true when the reset mail fails to send, so a transport failure cannot probe existence", async () => {
+      withPayload();
+      mocks.payload.find.mockResolvedValue({ docs: [{ id: "u1" }] });
+      mocks.payload.forgotPassword.mockRejectedValue(new Error("SMTP 554 relay denied"));
+
+      await expect(AuthService.forgotPassword("u@example.com")).resolves.toEqual({ ok: true });
+    });
+
+    it("still records a failed send server-side", async () => {
+      withPayload();
+      mocks.payload.find.mockResolvedValue({ docs: [{ id: "u1" }] });
+      const cause = new Error("SMTP 554 relay denied");
+      mocks.payload.forgotPassword.mockRejectedValue(cause);
+
+      await AuthService.forgotPassword("u@example.com");
+
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("reset email"), cause);
+    });
+
+    // LAC-4776 part 2. Different log levels for the two branches make the log
+    // itself an existence oracle, and the address is unauthenticated input.
+    it("logs both branches at the same level and never writes the address", async () => {
+      withPayload();
+
+      mocks.payload.find.mockResolvedValue({ docs: [] });
+      await AuthService.forgotPassword("ghost@example.com");
+
+      mocks.payload.find.mockResolvedValue({ docs: [{ id: "u1" }] });
+      mocks.payload.forgotPassword.mockResolvedValue("token");
+      await AuthService.forgotPassword("real@example.com");
+
+      expect(logger.warn).not.toHaveBeenCalled();
+      const logged = JSON.stringify(vi.mocked(logger.debug).mock.calls);
+      expect(logged).not.toContain("ghost@example.com");
+      expect(logged).not.toContain("real@example.com");
     });
   });
 
@@ -526,10 +685,26 @@ describe("AuthService", () => {
       expect(mocks.payload.delete).not.toHaveBeenCalled();
     });
 
-    it("deletes from both stores, tolerating a Payload failure", async () => {
+    // LAC-4776 part 4a. The Payload record holds the credentials. Reporting
+    // success while it survives tells the user their account is gone when it is
+    // still signable-in, and userService.ensureUserExists would recreate the
+    // Shipkit row on the next login.
+    it("reports failure and keeps the Shipkit row when the Payload delete fails", async () => {
       withPayload();
       mocks.dbFindFirst.mockResolvedValue({ id: "u1" });
       mocks.payload.delete.mockRejectedValue(new Error("payload"));
+
+      expect(await AuthService.deleteUserAccount("u1")).toEqual({
+        ok: false,
+        message: "Failed to delete user account",
+      });
+      expect(mocks.dbDeleteWhere).not.toHaveBeenCalled();
+    });
+
+    it("deletes from both stores when Payload succeeds", async () => {
+      withPayload();
+      mocks.dbFindFirst.mockResolvedValue({ id: "u1" });
+      mocks.payload.delete.mockResolvedValue({ id: "u1" });
 
       expect(await AuthService.deleteUserAccount("u1")).toEqual({
         ok: true,
@@ -628,6 +803,8 @@ describe("AuthService", () => {
 
       const id = mocks.payload.create.mock.calls[0]?.[0].data.id;
       expect(id).toMatch(UUID_V4);
+      // LAC-5082: registration must not hand out a /cms login
+      expect(mocks.payload.create.mock.calls[0]?.[0].data.role).toBe("user");
       expect(result.user).toEqual({ id, email: input.email });
       expect(mocks.ensureUserExists).toHaveBeenCalledWith({
         id,
@@ -648,10 +825,10 @@ describe("AuthService", () => {
   });
 
   describe("forgotPasswordViaCMS", () => {
-    // Characterized, not endorsed: the `message` differs between the unknown and
-    // known branches, which is an enumeration leak. Pinned here so the leak is
-    // visible rather than hidden behind a partial assertion. Fix: LAC-4776.
-    it("returns ok:true for an unknown email without sending mail, but leaks existence via `message`", async () => {
+    // LAC-4776 part 4b. `ok` already matched on both branches; the `message` did
+    // not, so surfacing it anywhere was a direct oracle. Both branches now return
+    // byte-identical text.
+    it("returns ok:true for an unknown email without sending mail", async () => {
       withPayload();
       mocks.payload.find.mockResolvedValue({ docs: [] });
 
@@ -661,6 +838,20 @@ describe("AuthService", () => {
         message: "Password reset email sent if account exists",
       });
       expect(mocks.payload.forgotPassword).not.toHaveBeenCalled();
+    });
+
+    it("returns an identical response for a known email", async () => {
+      withPayload();
+      mocks.payload.find.mockResolvedValue({ docs: [{ id: "u1" }] });
+      mocks.payload.forgotPassword.mockResolvedValue("token");
+
+      const known = await AuthService.forgotPasswordViaCMS("real@example.com");
+
+      expect(known).toEqual({
+        ok: true,
+        message: "Password reset email sent if account exists",
+      });
+      expect(mocks.payload.forgotPassword).toHaveBeenCalledTimes(1);
     });
 
     it("returns a generic failure when Payload throws", async () => {

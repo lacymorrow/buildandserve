@@ -514,5 +514,5 @@ export class PolarProvider extends BasePaymentProvider {
   // as logic is now delegated to imported functions from src/lib/polar.ts
 }
 
-// Add singleton export for consistency with LemonSqueezyProvider
+// Singleton export, matching the other providers
 export const polarProvider = new PolarProvider();

@@ -41,6 +41,9 @@ const BlogPage = async () => {
 
   return (
     <div className="w-full">
+      {/* The visible blog title lives in the layout hero, which cannot be an <h1>
+          because it renders above every blog route (LAC-3513). */}
+      <h1 className="sr-only">{siteConfig.name} Blog</h1>
       {/* Timeline container with proper spacing */}
       <Suspense fallback={<BlogPostListSkeleton count={3} />}>
         <div className="space-y-8">

@@ -37,22 +37,30 @@ Tailwind v4 usage against Shipkit's design system (Button, Card, theme scale). I
 `warn`, not `error`, so it won't fail CI on its own. See [`docs/development/index.mdx`](./docs/development/index.mdx#design-system-lint-shadcnlint)
 for the rules and where the contracts live in `eslint.config.mjs`.
 
+**Biome warnings are ratcheted.** Every biome finding here is a warning, so `biome lint .` exits 0
+and used to accept new ones without limit (509 → 531 in a month). `bun run lint` now ends with
+`lint:ratchet`, which fails when any rule's count grows past `biome-baseline.json`. Counts may drop
+freely, never rise. **Lowered a count? Run `bun run lint:ratchet --write` and commit the baseline**
+with the change that earned it. Need a rule to grow? Prefer a `// biome-ignore lint/rule: <reason>`
+on the line; raising the baseline needs a reason in the PR body. See
+[`docs/development/ci-local-verify.mdx`](./docs/development/ci-local-verify.mdx#the-biome-warning-ratchet).
+
 ### Database Operations
 
 ```bash
 bun run db:generate    # Generate Drizzle schema
 bun run db:migrate     # Run database migrations
-bun run db:push        # Push schema to database
+bun run db:push        # Push schema to a LOCAL dev database only; use db:migrate everywhere else
 bun run db:studio      # Open Drizzle Studio
-bun run db:reset       # Reset database (drop, generate, migrate, push)
+bun run db:reset       # Reset database (drop, migrate)
 bun run db:seed        # Seed database with test data
 ```
 
 ### Build & Deployment
 
 ```bash
-bun run build          # Build for production
-bun run build:vercel   # Build with increased memory (8GB heap)
+bun run build          # Build for production (same command Vercel runs)
+bun run generate       # Regenerate providers, content manifests, docs images, fumadocs types
 bun start              # Start production server
 bun run analyze        # Analyze bundle size
 ```
@@ -100,7 +108,7 @@ One table: feature, status (`on`, `waiting`, `off`), and the missing keys with a
 
 ### Payment Processing
 
-- **Multiple providers** - Lemon Squeezy, Stripe, Polar
+- **Multiple providers** - Stripe, Polar
 - **Subscription management** - Plans, billing, webhooks
 - **Usage-based billing** - Flexible pricing models
 
@@ -217,8 +225,8 @@ GitHub Actions minutes are billed on this private repo, so the per-PR workflow (
 ### Database Schema Changes
 
 1. Modify schema in `src/server/db/schema.ts`
-2. Run `bun run db:generate` to create migration
-3. Run `bun run db:migrate` to apply changes
+2. Run `bun run db:generate` to create a migration in `src/migrations`, review it, and commit it
+3. Run `bun run db:migrate` to apply changes (see docs/features/database.mdx, "Database migrations")
 4. Update TypeScript types if needed
 
 ### Adding New Routes
@@ -270,7 +278,6 @@ Features auto-enable when their env vars are set. No manual flags needed.
 
 ```env
 AUTH_GITHUB_ID=              # + AUTH_GITHUB_SECRET → GitHub OAuth
-LEMONSQUEEZY_API_KEY=        # + LEMONSQUEEZY_STORE_ID → Lemon Squeezy payments
 STRIPE_SECRET_KEY=           # + STRIPE_PUBLISHABLE_KEY → Stripe payments
 BUILDER_API_KEY=             # → Builder.io visual editing
 RESEND_API_KEY=              # → Email (Resend)
@@ -286,9 +293,9 @@ See `src/config/features-config.ts` for the complete flag detection logic.
 
 - **Type errors** - Run `bun run typecheck` and fix before proceeding
 - **Linting failures** - Run `bun run lint:fix` to auto-fix issues
-- **Database connection** - Check `DATABASE_URL` and run `bun run db:push`
+- **Database connection** - Check `DATABASE_URL` and run `bun run db:migrate`
 - **Build failures** - Try `bun run clean` then `bun run build`
-- **Out of Memory (OOM) errors** - Use `bun run build:vercel` for larger builds
+- **Out of Memory (OOM) errors** - locally, trim large Server Component imports. On Vercel this was fixed on 2026-10-25 by `78f5023a`; a new one is worth investigating rather than redeploying. Read `errorCode` first (see the CI section above)
 
 ### Debug Commands
 

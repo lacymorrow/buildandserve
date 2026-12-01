@@ -85,7 +85,6 @@ const formSchema = z.object({
 });
 
 interface ProjectDialogProps extends VariantProps<typeof projectDialogVariants> {
-  userId: string;
   children?: React.ReactNode;
   className?: string;
   project?: Project;
@@ -95,14 +94,12 @@ interface ProjectDialogProps extends VariantProps<typeof projectDialogVariants> 
  * Unified project dialog component that can be used for both creating and editing projects.
  *
  * @param variant - "create" for basic project creation, "createWithTeam" to enable team creation, or "edit" for editing projects
- * @param userId - The ID of the current user
  * @param children - Optional trigger element
  * @param className - Optional additional classes
  * @param project - The project to edit (required when variant is "edit")
  */
 export function ProjectDialog({
   variant = "create",
-  userId,
   children,
   className,
   project,
@@ -176,7 +173,7 @@ export function ProjectDialog({
     if (!newTeamName) return;
     setIsLoading(true);
     try {
-      const team = await createTeam(userId, newTeamName);
+      const team = await createTeam(newTeamName);
       if (!team) {
         throw new Error("Failed to create team");
       }
@@ -206,7 +203,7 @@ export function ProjectDialog({
     setIsLoading(true);
     try {
       if (!isEditMode) {
-        await createProject(values.name, values.teamId, userId);
+        await createProject(values.name, values.teamId);
         toast.success("Success", {
           description: `Project "${values.name}" has been created.`,
         });

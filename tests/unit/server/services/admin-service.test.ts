@@ -1,5 +1,5 @@
 /**
- * Regression tests for the Payload hole in `isAdmin()` (LAC-5048, ported LAC-5245).
+ * Regression tests for the Payload hole in `isAdmin()` (LAC-5048).
  *
  * `isAdmin()` used to end with "this email exists in Payload's `users`
  * collection, therefore admin". `auth-service` writes every
@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   dbFindFirst: vi.fn(),
+  dbFindMany: vi.fn(),
   getPayloadClient: vi.fn(),
   payloadFind: vi.fn(),
   hasPermission: vi.fn(),
@@ -23,7 +24,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/server/db", () => ({
-  db: { query: { users: { findFirst: mocks.dbFindFirst } } },
+  db: {
+    query: { users: { findFirst: mocks.dbFindFirst, findMany: mocks.dbFindMany } },
+  },
 }));
 
 vi.mock("@/lib/payload/payload", () => ({
@@ -55,11 +58,13 @@ const payloadHit = {
   totalDocs: 1,
 };
 
-describe("isAdmin and Payload membership (LAC-5048, ported LAC-5245)", () => {
+describe("isAdmin and Payload membership (LAC-5048)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.isAdminByEmailConfig.mockReturnValue(false);
     mocks.hasPermission.mockResolvedValue(false);
+    mocks.dbFindFirst.mockResolvedValue(undefined);
+    mocks.dbFindMany.mockResolvedValue([]);
     mocks.payloadFind.mockResolvedValue(payloadHit);
     mocks.getPayloadClient.mockResolvedValue({ find: mocks.payloadFind });
   });
@@ -68,17 +73,13 @@ describe("isAdmin and Payload membership (LAC-5048, ported LAC-5245)", () => {
     // Ordinary account: role "user", email verified, no RBAC grant, no config
     // match. Its only distinguishing feature is a row in Payload's `users`
     // collection, which credentials registration creates for everybody.
-    mocks.dbFindFirst.mockResolvedValue({
-      id: "user-1",
-      role: "user",
-      emailVerified: new Date(),
-    });
+    mocks.dbFindMany.mockResolvedValue([{ id: "user-1", role: "user", emailVerified: new Date() }]);
 
     expect(await isAdmin({ email: "registered@shipkit.test" })).toBe(false);
   });
 
   it("refuses a Payload-only user with no Shipkit account at all", async () => {
-    mocks.dbFindFirst.mockResolvedValue(undefined);
+    mocks.dbFindMany.mockResolvedValue([]);
 
     expect(await isAdmin({ email: "payload-only@shipkit.test" })).toBe(false);
   });
@@ -88,11 +89,7 @@ describe("isAdmin and Payload membership (LAC-5048, ported LAC-5245)", () => {
     // reintroduced in a different shape: Payload is not an input to this
     // decision. Nothing in that collection distinguishes an admin from a
     // signup, so there is no query here worth making.
-    mocks.dbFindFirst.mockResolvedValue({
-      id: "user-1",
-      role: "user",
-      emailVerified: new Date(),
-    });
+    mocks.dbFindMany.mockResolvedValue([{ id: "user-1", role: "user", emailVerified: new Date() }]);
 
     await isAdmin({ email: "registered@shipkit.test" });
 
@@ -102,21 +99,15 @@ describe("isAdmin and Payload membership (LAC-5048, ported LAC-5245)", () => {
 
   it("still grants a Payload-synced user who holds role=admin", async () => {
     // Removing the Payload check must not cost a real admin their access.
-    mocks.dbFindFirst.mockResolvedValue({
-      id: "admin-1",
-      role: "admin",
-      emailVerified: new Date(),
-    });
+    mocks.dbFindMany.mockResolvedValue([
+      { id: "admin-1", role: "admin", emailVerified: new Date() },
+    ]);
 
     expect(await isAdmin({ email: "registered@shipkit.test" })).toBe(true);
   });
 
   it("still grants a Payload-synced user who holds the RBAC system:admin permission", async () => {
-    mocks.dbFindFirst.mockResolvedValue({
-      id: "rbac-1",
-      role: "user",
-      emailVerified: new Date(),
-    });
+    mocks.dbFindMany.mockResolvedValue([{ id: "rbac-1", role: "user", emailVerified: new Date() }]);
     mocks.hasPermission.mockResolvedValue(true);
 
     expect(await isAdmin({ email: "registered@shipkit.test" })).toBe(true);
@@ -125,11 +116,9 @@ describe("isAdmin and Payload membership (LAC-5048, ported LAC-5245)", () => {
 
   it("still grants a verified account that the static config names", async () => {
     mocks.isAdminByEmailConfig.mockReturnValue(true);
-    mocks.dbFindFirst.mockResolvedValue({
-      id: "config-1",
-      role: "user",
-      emailVerified: new Date(),
-    });
+    mocks.dbFindMany.mockResolvedValue([
+      { id: "config-1", role: "user", emailVerified: new Date() },
+    ]);
 
     expect(await isAdmin({ email: "registered@shipkit.test" })).toBe(true);
   });

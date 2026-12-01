@@ -37,7 +37,7 @@ export async function ProjectsList() {
     <SidebarGroup className="gap-1 pb-10">
       <div className="flex items-center justify-between py-2">
         <SidebarGroupLabel>Projects</SidebarGroupLabel>
-        <ProjectDialog userId={session.user.id} variant="create">
+        <ProjectDialog variant="create">
           <Tooltip>
             <TooltipTrigger asChild>
               <Button

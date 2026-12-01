@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.13/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.3/schema.json",
   "files": {
     "ignoreUnknown": false,
     "includes": [
@@ -11,6 +11,8 @@
       "!**/.next",
       "!**/.vercel",
       "!**/.claude",
+      "!**/.paperclip-repositories",
+      "!**/dist",
       "!**/public/workers",
       "!**/public/**/*.js",
       "!**/public/**/*.mjs",
@@ -38,8 +40,9 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "correctness": {
+        "noComponentHookFactories": "warn",
         "noUnusedVariables": "warn",
         "noUndeclaredVariables": "error",
         "useExhaustiveDependencies": "off"

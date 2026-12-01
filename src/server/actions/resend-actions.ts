@@ -2,9 +2,17 @@
 
 import { env } from "@/env";
 import { resend } from "@/lib/resend";
+import {
+  assertFeatureEnabled,
+  FEATURE_DISABLED_MESSAGE,
+  withFeature,
+} from "@/server/feature-guard";
 import { sendFeedbackEmail } from "@/server/services/resend-service";
 
 export const sendFeedback = async (content: string): Promise<void> => {
+  // Returns void and rethrows, so there is no shape to refuse into.
+  assertFeatureEnabled("RESEND");
+
   try {
     await sendFeedbackEmail(content);
   } catch (error) {
@@ -18,28 +26,32 @@ export const sendFeedback = async (content: string): Promise<void> => {
  * @param email - The email of the contact to add.
  * @returns A promise that resolves when the contact is added.
  */
-export const addAudienceUser = async (email: string) => {
-  try {
-    if (!env.RESEND_AUDIENCE_ID) {
-      throw new Error("Missing Resend API key or audience ID");
-    }
+export const addAudienceUser = withFeature(
+  "RESEND",
+  () => ({ success: false, error: FEATURE_DISABLED_MESSAGE }),
+  async (email: string) => {
+    try {
+      if (!env.RESEND_AUDIENCE_ID) {
+        throw new Error("Missing Resend API key or audience ID");
+      }
 
-    if (!resend) {
-      throw new Error("Resend client not initialized");
-    }
+      if (!resend) {
+        throw new Error("Resend client not initialized");
+      }
 
-    const _result = await resend.contacts.create({
-      email,
-      audienceId: env.RESEND_AUDIENCE_ID,
-    });
+      const _result = await resend.contacts.create({
+        email,
+        audienceId: env.RESEND_AUDIENCE_ID,
+      });
 
-    return { success: true };
-  } catch (error: unknown) {
-    if (error instanceof Error) {
-      console.error("Error adding contact:", error.message);
-      return { success: false, error: error.message };
+      return { success: true };
+    } catch (error: unknown) {
+      if (error instanceof Error) {
+        console.error("Error adding contact:", error.message);
+        return { success: false, error: error.message };
+      }
+      console.error("Error adding contact:", error);
+      return { success: false, error: "An unknown error occurred" };
     }
-    console.error("Error adding contact:", error);
-    return { success: false, error: "An unknown error occurred" };
   }
-};
+);
