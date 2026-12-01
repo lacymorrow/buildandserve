@@ -195,9 +195,9 @@ Shipkit uses environment variables for feature toggles:
 
 ### CI and Local Verification
 
-GitHub Actions minutes are billed on this private repo, so the per-PR workflow (`.github/workflows/ci.yml`) is deliberately small: `typecheck`, `lint` and `test` jobs, nothing else. No production build, no e2e, no docs link check. `bun run verify` on your own machine is still the full gate.
+GitHub Actions minutes are billed on this private repo, so the per-PR workflow (`.github/workflows/ci.yml`) is deliberately small: `typecheck`, `lint` and `test` jobs, nothing else. No production build, no e2e, no docs link check. The production build runs on the Vercel preview, so CI plus the preview is the gate; do not build locally.
 
-- **Run `bun run verify` before opening a PR** - `scripts/verify.sh` runs typecheck, lint, unit and node tests, a production build, and a `next start` smoke (`--routes "/ /blog /blog/nope-xyz=404 /nope-404=404"` to customize). Paste its Markdown summary in the PR body.
+- **Let CI and Vercel build it, not your machine** - push, open a draft PR, put `[preview]` in a commit message so Vercel builds a preview (a full production build), and read everything with one `gh pr checks`. Do not run `bun run verify`, `bun run build`, `build:vercel` or a project-wide `bun run typecheck` locally: the dev laptop has 16 GB and on 2026-11-30 agent builds and type checks pushed it into swap. Local is fine for lint, single test files, and a dev server you are actively QAing. `scripts/verify.sh` (typecheck, lint, unit and node tests, a production build, a `next start` smoke) is for when Lacy asks.
 - **`verify` passes on `main`** - measured 2026-11-06 on `4c7354a8` (LAC-7078): `Result: PASS` end to end in 96s, with a warm `.next` cache making the build stage 9s of that. The LAC-7035 failures (one `next.config.ts` typecheck error, 7 unit files against moved modules) and the LAC-7049/LAC-7078 lint errors are all fixed, so read a FAIL as yours.
 - **A bare `pnpm run typecheck` needs `src/lib/generated/`**, which is gitignored and written by `postinstall`, so after `pnpm install --ignore-scripts` it fails on 4 errors in `blog.ts` and `changelog.ts` that are not yours. Run `node scripts/prebuild-content.mjs`. `verify.sh` does this itself (LAC-7078).
 - **PR checks** - `ci.yml` (`typecheck`, `lint`, `test`, read-only permissions, no secrets, cancels superseded runs) plus the Vercel checks below. The Vercel side (a preview deployment, Preview Comments, and `Deployment Check | smoke-test`, which `deployment-check.yml` runs from a `repository_dispatch` Vercel fires once a deployment is ready) only appears on a commit whose message contains `[preview]`; production always builds. `db-neon-branch-on-pr.yaml` also triggers on PRs, but every job skips while the `NEON_PROJECT_ID` repo variable is unset. Everything else in `.github/workflows/` is `workflow_dispatch`, a schedule, or an `@claude` mention.
@@ -241,7 +241,7 @@ GitHub Actions minutes are billed on this private repo, so the per-PR workflow (
 - **Unit tests** - Vitest for utilities and components
 - **Integration tests** - Test server actions and services
 - **E2E tests** - Playwright for critical user flows
-- **Run tests** - `bun run test` before committing
+- **Run tests** - run the test files you touched (`bun run test <path>`) before committing; the full suite runs in CI, not locally
 
 ## Multi-Zone Architecture
 
@@ -291,10 +291,10 @@ See `src/config/features-config.ts` for the complete flag detection logic.
 
 ### Common Issues
 
-- **Type errors** - Run `bun run typecheck` and fix before proceeding
+- **Type errors** - read them from the CI check or the Vercel build log, then fix before proceeding
 - **Linting failures** - Run `bun run lint:fix` to auto-fix issues
 - **Database connection** - Check `DATABASE_URL` and run `bun run db:migrate`
-- **Build failures** - Try `bun run clean` then `bun run build`
+- **Build failures** - read the Vercel build log first. Build locally (`bun run clean` then `bun run build`) only when the log can't explain it
 - **Out of Memory (OOM) errors** - locally, trim large Server Component imports. On Vercel this was fixed on 2026-10-25 by `78f5023a`; a new one is worth investigating rather than redeploying. Read `errorCode` first (see the CI section above)
 
 ### Debug Commands
@@ -305,7 +305,7 @@ bun run check:metadata         # Validate site metadata
 bun run check:performance      # Performance profiling
 ```
 
-Always run `bun run lint` and `bun run typecheck` before committing changes.
+Always run `bun run lint` before committing changes. Type checking, the production build and the full test suite run in CI and on the Vercel preview, not on your machine (see the CI section).
 
 ## Scaffolding New ShipKit Sites
 
