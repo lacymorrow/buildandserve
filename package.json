@@ -378,6 +378,9 @@
       "fast-xml-parser@^5": "^5.3.5",
       "basic-ftp": "^5.2.0"
     },
+    "ignoredBuiltDependencies": [
+      "onnxruntime-node"
+    ],
     "onlyBuiltDependencies": [
       "@clerk/shared",
       "@tsparticles/engine",
@@ -393,7 +396,6 @@
       "geckodriver",
       "isolated-vm",
       "msw",
-      "onnxruntime-node",
       "protobufjs",
       "puppeteer",
       "sharp",
@@ -413,7 +415,6 @@
     "esbuild",
     "geckodriver",
     "isolated-vm",
-    "onnxruntime-node",
     "prisma",
     "protobufjs",
     "sharp",
