@@ -20,7 +20,7 @@ export const BlogHero = () => {
           <Icon name="logo" className="h-10 w-10" />
           <h1 className="text-4xl font-extrabold tracking-tight text-primary/90 sm:text-5xl">
             {siteConfig.name} Blog
-          </p>
+          </h1>
         </div>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
           Notes from Build and Serve on building and shipping software. Follow us on{" "}
