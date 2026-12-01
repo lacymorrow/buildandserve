@@ -23,7 +23,7 @@ Shipkit is the premium Next.js framework that derives from [Shipkit Bones](https
 - Authorization / role escalation (admin endpoints, ownership boundaries)
 - SSRF / open redirects / injection in any user-facing input
 - Stored or reflected XSS, CSRF on state-changing endpoints
-- Payment / billing flows (Lemon Squeezy, Stripe, Polar) that bypass authorization or leak data
+- Payment / billing flows (Stripe, Polar) that bypass authorization or leak data
 - Secret or PII exposure in API responses, logs, or error pages
 - Misconfigured defaults that would compromise a fresh deployment (e.g., dev secrets accepted in production, permissive CORS, missing rate limits on auth)
 - Premium-only surface (paid licensing checks, license-validated features) that can be bypassed in ways that affect commercial integrity

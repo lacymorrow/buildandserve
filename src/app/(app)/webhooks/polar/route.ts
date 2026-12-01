@@ -46,10 +46,9 @@ import { logger } from "@/lib/logger";
  *
  * `standardwebhooks` is in the tree only as the SDK's own dependency, so
  * declare it in `package.json` once this code imports it directly.
- * `src/app/(app)/webhooks/lemonsqueezy/route.ts` is still a fair model for the
- * write side (user lookup, payment row, test-mode guard) but not for the
- * signature check: Lemon Squeezy is a plain HMAC-SHA256 provider and Polar is
- * not. The product-name extraction this file used to do belongs in the handler
+ * The Stripe handler (`../stripe/route.ts`) is a fair model for the write side
+ * (user lookup, payment row, test-mode guard) but not for the signature check,
+ * since Polar signs with Standard Webhooks. The product-name extraction this file used to do belongs in the handler
  * you add, and turning the route on is a money-path change that needs its own
  * issue and a security review.
  */

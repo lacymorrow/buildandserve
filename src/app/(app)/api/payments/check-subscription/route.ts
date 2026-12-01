@@ -3,7 +3,7 @@ import { auth } from "@/server/auth";
 import { PaymentService } from "@/server/services/payment-service";
 
 /**
- * GET /api/payments/check-subscription?provider=polar|lemonsqueezy
+ * GET /api/payments/check-subscription?provider=polar|stripe
  *
  * Check if the current user has an active subscription.
  */
@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
     }
 
     const searchParams = request.nextUrl.searchParams;
-    const provider = searchParams.get("provider") as "lemonsqueezy" | "polar" | undefined;
+    const provider = searchParams.get("provider") as "polar" | "stripe" | undefined;
 
     const hasSubscription = await PaymentService.hasUserActiveSubscription({
       userId: session.user.id,

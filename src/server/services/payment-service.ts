@@ -3,7 +3,7 @@
  * @module server/services/payment-service
  *
  * This service provides a unified interface for payment processing across multiple providers
- * (Lemon Squeezy, Stripe, Polar). It handles payment verification, order synchronization,
+ * (Stripe, Polar; Lemon Squeezy rows written before its 31 March 2027 shutdown stay readable). It handles payment verification, order synchronization,
  * and user purchase tracking.
  *
  * Key responsibilities:
@@ -14,7 +14,7 @@
  * - Manage payment-related user permissions
  *
  * Dependencies:
- * - Payment providers: LemonSqueezy, Stripe, Polar (feature-flagged)
+ * - Payment providers: Stripe, Polar (feature-flagged)
  * - Database: Drizzle ORM for payment records
  * - Logger: Structured logging for payment operations
  *
@@ -132,7 +132,7 @@ export interface ImportStats {
   usersCreated: number;
 }
 
-type ImportProvider = "lemonsqueezy" | "polar" | "all";
+type ImportProvider = "polar" | "stripe" | "all";
 
 /**
  * Metadata keys that may carry a trusted variant id.
@@ -143,6 +143,12 @@ type ImportProvider = "lemonsqueezy" | "polar" | "all";
  * turns any attacker-controlled field into an entitlement grant.
  */
 const TRUSTED_VARIANT_METADATA_KEYS = ["variant_id", "variantId"] as const;
+
+/** Processor strings the removed Lemon Squeezy write paths used for the `processor` column. */
+const LEGACY_LEMONSQUEEZY_PROCESSORS = ["lemonsqueezy", "lemon-squeezy"] as const;
+
+/** Metadata keys a verified write path used for the receipt-facing order identifier. */
+const ORDER_IDENTIFIER_METADATA_KEYS = ["order_identifier", "orderIdentifier"] as const;
 
 /** Metadata keys that may carry a trusted product id. See the variant note. */
 const TRUSTED_PRODUCT_METADATA_KEYS = ["product_id", "productId"] as const;
@@ -234,12 +240,94 @@ const normalizeEmail = (email: string | null | undefined): string | null => {
 // Convert class to object with functions to satisfy linter
 const PaymentService = {
   /**
+   * True when the user holds a row written by the removed Lemon Squeezy
+   * integration that still grants access (paid status, and not a test-mode
+   * order on production). Reads the database only; Lemon Squeezy stops
+   * processing on 31 March 2027 and nothing here may call its API.
+   */
+  async hasLegacyLemonSqueezyPurchase(userId: string): Promise<boolean> {
+    try {
+      return await safeDbExecute(async (db) => {
+        const rows = await db
+          .select()
+          .from(payments)
+          .where(
+            and(
+              eq(payments.userId, userId),
+              inArray(payments.status, [...PAID_PAYMENT_STATUSES]),
+              inArray(payments.processor, [...LEGACY_LEMONSQUEEZY_PROCESSORS])
+            )
+          );
+        return rows.some((payment: any) =>
+          rowGrantsEntitlement(payment.status, parsePaymentMetadata(payment.metadata))
+        );
+      }, false);
+    } catch (error) {
+      logger.error("Error checking legacy Lemon Squeezy purchases", { userId, error });
+      return false;
+    }
+  },
+
+  /**
+   * The user's payment row that an order reference names, or null.
+   *
+   * The reference is whatever a buyer's receipt carries: the canonical order
+   * id, the processor order id, or the order `identifier` UUID that old Lemon
+   * Squeezy receipt links used (stored as `order_identifier` in metadata).
+   * Only rows that grant access are returned: paid status, and not a
+   * test-mode order on production. A row owned by another user never matches.
+   */
+  async findUserPaymentByOrderReference({
+    userId,
+    orderReference,
+  }: {
+    userId: string;
+    orderReference: string;
+  }): Promise<Payment | null> {
+    const reference = orderReference.trim();
+    if (!userId || !reference) {
+      return null;
+    }
+    try {
+      return await safeDbExecute(async (db) => {
+        const rows: Payment[] = await db
+          .select()
+          .from(payments)
+          .where(
+            and(eq(payments.userId, userId), inArray(payments.status, [...PAID_PAYMENT_STATUSES]))
+          );
+        return (
+          rows.find((payment) => {
+            const metadata = parsePaymentMetadata(payment.metadata);
+            if (!rowGrantsEntitlement(payment.status, metadata)) {
+              return false;
+            }
+            return (
+              payment.orderId === reference ||
+              payment.processorOrderId === reference ||
+              metadataIdMatches(metadata, ORDER_IDENTIFIER_METADATA_KEYS, reference)
+            );
+          }) ?? null
+        );
+      }, null);
+    } catch (error) {
+      logger.error("Error finding payment by order reference", { userId, error });
+      return null;
+    }
+  },
+
+  /**
    * Gets the payment status for a user across all enabled providers
    * @param userId - The ID of the user
    * @returns Whether the user has paid
    */
   async getUserPaymentStatus(userId: string): Promise<boolean> {
     logger.debug("Checking payment status", { userId });
+
+    // Lemon Squeezy has no provider any more, but its buyers keep their rows.
+    if (await PaymentService.hasLegacyLemonSqueezyPurchase(userId)) {
+      return true;
+    }
 
     // Aggregate status across all enabled providers
     let status = false;
@@ -275,21 +363,6 @@ const PaymentService = {
 
     const results = await Promise.all(statusPromises);
 
-    // For LemonSqueezy specifically, also check our configured products
-    if (hasProvider("lemonsqueezy") && isProviderEnabled("lemonsqueezy")) {
-      try {
-        const { hasUserPurchasedAnyConfiguredProduct } =
-          await import("@/lib/lemonsqueezy/lemonsqueezy");
-        const hasConfiguredProducts = await hasUserPurchasedAnyConfiguredProduct(userId);
-        if (hasConfiguredProducts) {
-          status = true;
-          logger.debug("User has purchased configured LemonSqueezy products", { userId });
-        }
-      } catch (error) {
-        logger.error("Error checking configured LemonSqueezy products", { userId, error });
-      }
-    }
-
     logger.debug("Payment status results", {
       userId,
       status,
@@ -300,7 +373,7 @@ const PaymentService = {
   },
 
   /**
-   * Checks if a user has purchased a specific variant (for Lemon Squeezy)
+   * Checks if a user has purchased a specific variant (legacy Lemon Squeezy rows carry `variant_id`)
    * @param userId The user ID
    * @param variantId The variant ID/UUID
    * @param provider Optional payment provider to check

@@ -22,31 +22,12 @@ export const metadata: Metadata = constructMetadata({
 });
 
 interface SearchParams {
-  // Lemon Squeezy parameters
-  order_id?: string;
-  order_number?: string;
-  order_key?: string;
-  product_id?: string;
-  variant_id?: string;
-  customer_id?: string;
-  test_mode?: string;
-  status?: string;
-  email?: string;
-  name?: string;
-  custom_data?: string;
-
   // Polar parameters
   checkoutId?: string;
   customer_session_token?: string;
 
   // Common/generic
   [key: string]: string | undefined;
-}
-
-interface CustomData {
-  user_id?: string;
-  user_email?: string;
-  [key: string]: unknown;
 }
 
 interface PageProps {
@@ -59,7 +40,6 @@ export default async function CheckoutSuccessPage({
   const searchParams = await searchParamsPromise;
   const session = await auth();
   const requestId = crypto.randomUUID();
-  let customData: CustomData = {};
   let accessGranted = false;
   let canDownload = false;
   let paymentProcessor = "unknown";
@@ -77,47 +57,7 @@ export default async function CheckoutSuccessPage({
 
   try {
     // Determine which payment processor was used
-    if (searchParams.order_id) {
-      // Lemon Squeezy checkout
-      paymentProcessor = "lemon-squeezy";
-      orderId = searchParams.order_id;
-      email = searchParams.email ?? "";
-      status = searchParams.status ?? "completed";
-
-      logger.info("Lemon Squeezy checkout detected", {
-        requestId,
-        orderId,
-        email,
-        status,
-      });
-
-      // Process Lemon Squeezy custom data
-      if (searchParams.custom_data) {
-        try {
-          customData = JSON.parse(searchParams.custom_data) as CustomData;
-          logger.info("Parsed Lemon Squeezy custom data", {
-            requestId,
-            customData,
-          });
-        } catch (error) {
-          logger.error("Error parsing Lemon Squeezy custom data", {
-            requestId,
-            error: error instanceof Error ? error.message : String(error),
-            rawCustomData: searchParams.custom_data,
-          });
-        }
-      }
-
-      // Check if download is possible for Lemon Squeezy
-      if (orderId && email && status === "paid") {
-        canDownload = true;
-        logger.info("Download enabled for Lemon Squeezy purchase", {
-          requestId,
-          orderId,
-          email,
-        });
-      }
-    } else if (searchParams.checkoutId) {
+    if (searchParams.checkoutId) {
       // Polar checkout
       paymentProcessor = "polar";
       orderId = searchParams.checkoutId;
@@ -150,9 +90,7 @@ export default async function CheckoutSuccessPage({
     // `/checkout/success?checkoutId=x` was enough for any signed-in user to
     // write themselves a `completed` Polar row, and `getPolarPaymentStatus`
     // and `getStripePaymentStatus` both answer `true` off exactly such a row
-    // before they ever call the provider. The Lemon Squeezy branch took
-    // `custom_data.user_id` from the URL, so it did not even need a session
-    // (LAC-5209).
+    // before they ever call the provider (LAC-5209).
     //
     // Rows come from the provider webhooks under `src/app/(app)/webhooks/`,
     // which verify a signature first. So we read the user's real status here.

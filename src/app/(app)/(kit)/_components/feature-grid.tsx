@@ -75,18 +75,13 @@ const features: FeatureConfig[] = [
   },
   {
     name: "Payment Processing",
-    description: "LemonSqueezy integration for payments and subscriptions",
+    description: "Stripe and Polar integrations for payments and subscriptions",
     icon: CreditCard,
     category: "payments",
-    envVar: "NEXT_PUBLIC_FEATURE_LEMONSQUEEZY_ENABLED",
-    isEnabled: !!env.NEXT_PUBLIC_FEATURE_LEMONSQUEEZY_ENABLED,
+    envVar: "NEXT_PUBLIC_FEATURE_STRIPE_ENABLED",
+    isEnabled: !!env.NEXT_PUBLIC_FEATURE_STRIPE_ENABLED,
     setupGuide: "/docs/payments",
-    dependencies: [
-      "LEMONSQUEEZY_API_KEY",
-      "LEMONSQUEEZY_STORE_ID",
-      "STRIPE_SECRET_KEY",
-      "POLAR_SECRET_KEY",
-    ],
+    dependencies: ["STRIPE_SECRET_KEY", "POLAR_SECRET_KEY"],
   },
   {
     name: "AI Integration",

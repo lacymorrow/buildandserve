@@ -50,7 +50,7 @@ const REVOKING_SUBSCRIPTION_STATUSES = new Set([
 /**
  * Status a payments row takes when Stripe says the subscription is not active.
  * Anything outside the entitlement allowlist denies access; the spelling
- * matches what the Lemon Squeezy handler writes.
+ * matches what the removed Lemon Squeezy handler wrote.
  */
 const inactiveRowStatus = (subscriptionStatus: string): string =>
   subscriptionStatus === "canceled" ? "cancelled" : subscriptionStatus;

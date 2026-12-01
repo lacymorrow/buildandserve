@@ -2719,11 +2719,10 @@
       "name": "payments",
       "type": "registry:block",
       "title": "Payments",
-      "description": "Unified payment system with Stripe, Lemon Squeezy, and Polar providers: checkout flows, webhook handlers, and subscription management.",
+      "description": "Unified payment system with Stripe and Polar providers: checkout flows, webhook handlers, and subscription management.",
       "categories": ["shipkit", "payments"],
       "dependencies": [
         "stripe@20.3.1",
-        "@lemonsqueezy/lemonsqueezy.js@4.0.0",
         "zod@3.25.76",
         "lucide-react@0.564.0",
         "@polar-sh/nextjs@0.9.6",
@@ -2750,6 +2749,11 @@
           "target": "~/src/server/services/payment-service.ts"
         },
         {
+          "path": "src/server/services/shipkit-entitlement.ts",
+          "type": "registry:lib",
+          "target": "~/src/server/services/shipkit-entitlement.ts"
+        },
+        {
           "path": "src/server/actions/payments.ts",
           "type": "registry:lib",
           "target": "~/src/server/actions/payments.ts"
@@ -2768,11 +2772,6 @@
           "path": "src/server/providers/polar-provider.ts",
           "type": "registry:lib",
           "target": "~/src/server/providers/polar-provider.ts"
-        },
-        {
-          "path": "src/server/providers/lemonsqueezy-provider.ts",
-          "type": "registry:lib",
-          "target": "~/src/server/providers/lemonsqueezy-provider.ts"
         },
         {
           "path": "src/server/providers/types.ts",
@@ -2800,16 +2799,6 @@
           "target": "~/src/lib/polar.ts"
         },
         {
-          "path": "src/lib/lemonsqueezy/lemonsqueezy.ts",
-          "type": "registry:lib",
-          "target": "~/src/lib/lemonsqueezy/lemonsqueezy.ts"
-        },
-        {
-          "path": "src/lib/lemonsqueezy/index.ts",
-          "type": "registry:lib",
-          "target": "~/src/lib/lemonsqueezy/index.ts"
-        },
-        {
           "path": "src/lib/payments/entitlement.ts",
           "type": "registry:lib",
           "target": "~/src/lib/payments/entitlement.ts"
@@ -2830,11 +2819,6 @@
           "target": "~/src/types/stripe.ts"
         },
         {
-          "path": "src/types/lemonsqueezy.ts",
-          "type": "registry:lib",
-          "target": "~/src/types/lemonsqueezy.ts"
-        },
-        {
           "path": "src/app/(app)/webhooks/stripe/route.ts",
           "type": "registry:lib",
           "target": "~/src/app/(app)/webhooks/stripe/route.ts"
@@ -2843,11 +2827,6 @@
           "path": "src/app/(app)/webhooks/polar/route.ts",
           "type": "registry:lib",
           "target": "~/src/app/(app)/webhooks/polar/route.ts"
-        },
-        {
-          "path": "src/app/(app)/webhooks/lemonsqueezy/route.ts",
-          "type": "registry:lib",
-          "target": "~/src/app/(app)/webhooks/lemonsqueezy/route.ts"
         },
         {
           "path": "src/app/(app)/(integrations)/stripe/checkout/route.ts",
@@ -2875,11 +2854,6 @@
           "target": "~/src/app/(app)/polar/subscription-button.tsx"
         },
         {
-          "path": "src/app/(app)/(integrations)/lemonsqueezy/_components/LemonSqueezyPricing.tsx",
-          "type": "registry:component",
-          "target": "~/src/app/(app)/lemonsqueezy/_components/LemonSqueezyPricing.tsx"
-        },
-        {
           "path": "src/app/(app)/checkout/success/page.tsx",
           "type": "registry:page",
           "target": "~/src/app/(app)/checkout/success/page.tsx"
@@ -2895,9 +2869,9 @@
           "target": "~/src/app/(app)/api/payments/check-subscription/route.ts"
         },
         {
-          "path": "src/components/buttons/lemonsqueezy-buy-button.tsx",
+          "path": "src/components/buttons/buy-button.tsx",
           "type": "registry:component",
-          "target": "~/src/components/buttons/lemonsqueezy-buy-button.tsx"
+          "target": "~/src/components/buttons/buy-button.tsx"
         },
         {
           "path": "src/components/modules/payments/polar-product-status.tsx",
@@ -2915,12 +2889,9 @@
         "STRIPE_SECRET_KEY": "",
         "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": "",
         "STRIPE_WEBHOOK_SECRET": "",
-        "LEMONSQUEEZY_API_KEY": "",
-        "LEMONSQUEEZY_STORE_ID": "",
-        "LEMONSQUEEZY_WEBHOOK_SECRET": "",
         "POLAR_ACCESS_TOKEN": ""
       },
-      "docs": "Unified payment system supporting Stripe, Lemon Squeezy, and Polar. Each provider auto-enables via env vars: `STRIPE_SECRET_KEY` + `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (Stripe, plus `STRIPE_WEBHOOK_SECRET` for webhooks), `LEMONSQUEEZY_API_KEY` + `LEMONSQUEEZY_STORE_ID` (Lemon Squeezy), `POLAR_ACCESS_TOKEN` (Polar). Includes webhook handlers, checkout flows, and subscription management. Requires `DATABASE_URL` for storing payment records. Overwrites the Bones stubs `src/server/providers/stripe-provider.ts`, `src/server/providers/lemonsqueezy-provider.ts`, `src/server/providers/polar-provider.ts` and `src/lib/lemonsqueezy/lemonsqueezy.ts`; run with --overwrite.",
+      "docs": "Unified payment system supporting Stripe and Polar. Each provider auto-enables via env vars: `STRIPE_SECRET_KEY` + `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (Stripe, plus `STRIPE_WEBHOOK_SECRET` for webhooks), `POLAR_ACCESS_TOKEN` (Polar). Includes webhook handlers, checkout flows, and subscription management. Requires `DATABASE_URL` for storing payment records. Overwrites the Bones stubs `src/server/providers/stripe-provider.ts` and `src/server/providers/polar-provider.ts`; run with --overwrite.",
       "devDependencies": ["@types/canvas-confetti@1.9.0"]
     },
     {

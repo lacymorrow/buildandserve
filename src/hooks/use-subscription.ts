@@ -4,7 +4,7 @@ import { useSession } from "@/lib/auth/use-session";
 import { useCallback, useEffect, useState } from "react";
 import { routes } from "@/config/routes";
 
-type SubscriptionProvider = "lemonsqueezy" | "polar";
+type SubscriptionProvider = "polar" | "stripe";
 
 // API helper for checking subscription status
 async function checkSubscriptionStatus(

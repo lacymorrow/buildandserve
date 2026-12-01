@@ -1,19 +1,18 @@
 ---
 title: "Payments"
-description: "Lemon Squeezy, Stripe, and Polar behind one PaymentService. Covers provider setup, checkout flows, webhook handling, and the payments database schema."
+description: "Stripe and Polar behind one PaymentService. Covers provider setup, checkout flows, webhook handling, and the payments database schema."
 ---
 
 # Payments
 
-Shipkit supports three payment providers behind a unified `PaymentService`. Each provider is feature-flagged and disabled when its env vars aren't set.
+Shipkit supports two payment providers behind a unified `PaymentService`. Each provider is feature-flagged and disabled when its env vars aren't set.
 
 ## Providers
 
-| Provider      | Feature Flag                               | Required Env Vars                                         |
-| ------------- | ------------------------------------------ | --------------------------------------------------------- |
-| Lemon Squeezy | `NEXT_PUBLIC_FEATURE_LEMONSQUEEZY_ENABLED` | `LEMONSQUEEZY_API_KEY`, `LEMONSQUEEZY_STORE_ID`           |
-| Stripe        | `NEXT_PUBLIC_FEATURE_STRIPE_ENABLED`       | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` |
-| Polar         | `NEXT_PUBLIC_FEATURE_POLAR_ENABLED`        | `POLAR_ACCESS_TOKEN`                                      |
+| Provider | Feature Flag                         | Required Env Vars                                         |
+| -------- | ------------------------------------ | --------------------------------------------------------- |
+| Stripe   | `NEXT_PUBLIC_FEATURE_STRIPE_ENABLED` | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` |
+| Polar    | `NEXT_PUBLIC_FEATURE_POLAR_ENABLED`  | `POLAR_ACCESS_TOKEN`                                      |
 
 Feature flags are auto-set when the required env vars are present. No manual flag configuration needed.
 
@@ -31,20 +30,6 @@ All providers implement a common interface (`src/server/providers/base-provider.
 The `PaymentService` aggregates results across all enabled providers.
 
 ## Checkout Flow
-
-### Lemon Squeezy
-
-Configure products in your Lemon Squeezy dashboard and store variant IDs in `src/config/site-config.ts`:
-
-```typescript
-store: {
-  id: "your-store-id",
-  products: {
-    bones: "variant-id-for-bones",
-    brains: "variant-id-for-brains",
-  }
-}
-```
 
 ### Stripe
 
@@ -64,11 +49,10 @@ Uses the `@polar-sh/nextjs` SDK. Checkout route at `/integrations/polar/checkout
 
 Each provider has a webhook endpoint:
 
-| Provider      | Endpoint                 | Secret Env Var                |
-| ------------- | ------------------------ | ----------------------------- |
-| Lemon Squeezy | `/webhooks/lemonsqueezy` | `LEMONSQUEEZY_WEBHOOK_SECRET` |
-| Stripe        | `/webhooks/stripe`       | `STRIPE_WEBHOOK_SECRET`       |
-| Polar         | `/webhooks/polar`        | -                             |
+| Provider | Endpoint           | Secret Env Var          |
+| -------- | ------------------ | ----------------------- |
+| Stripe   | `/webhooks/stripe` | `STRIPE_WEBHOOK_SECRET` |
+| Polar    | `/webhooks/polar`  | -                       |
 
 ### What Webhooks Handle
 
@@ -77,13 +61,17 @@ Each provider has a webhook endpoint:
 - **Subscription created/updated/cancelled**: Tracks subscription lifecycle
 - **Payment succeeded/failed**: Records recurring payment events
 
-All webhook handlers verify signatures (HMAC-SHA256 for Lemon Squeezy, Stripe's built-in verification) and check for idempotency to prevent duplicate processing.
+All webhook handlers verify signatures (Stripe's built-in verification, Polar's signed webhooks) and check for idempotency to prevent duplicate processing.
+
+## Legacy Lemon Squeezy orders
+
+Lemon Squeezy stops processing payments on 31 March 2027, so Shipkit no longer ships its API client, provider, webhook or checkout button. Orders already stored in the `payment` table with `processor = "lemonsqueezy"` keep granting access: `PaymentService` reads those rows directly and never calls Lemon Squeezy.
 
 ## Checkout Success Page
 
 After payment, users land on `/checkout/success`. This page:
 
-1. Extracts order info from query params (Lemon Squeezy) or session (Stripe/Polar)
+1. Extracts order info from the checkout session (Stripe/Polar)
 2. Creates a payment record in the database
 3. Creates the user if they don't exist
 4. Shows a confirmation with download access if applicable
@@ -100,7 +88,7 @@ Payments are stored in the `payment` table:
   processorOrderId: string, // Provider's order ID
   amount: integer,       // Cents
   status: string,        // "paid", "refunded", "pending"
-  processor: string,     // "lemonsqueezy", "stripe", "polar"
+  processor: string,     // "stripe", "polar" (and "lemonsqueezy" on rows written before that integration was removed)
   productName: text,
   isFreeProduct: boolean,
   metadata: text,        // JSON
@@ -136,12 +124,11 @@ const isSubscribed = await PaymentService.hasUserActiveSubscription(userId);
 
 ## Key Files
 
-| File                                            | Purpose                       |
-| ----------------------------------------------- | ----------------------------- |
-| `src/server/services/payment-service.ts`        | Unified payment orchestration |
-| `src/server/providers/lemonsqueezy-provider.ts` | Lemon Squeezy implementation  |
-| `src/server/providers/stripe-provider.ts`       | Stripe implementation         |
-| `src/server/providers/polar-provider.ts`        | Polar implementation          |
-| `src/server/actions/payments.ts`                | Payment server actions        |
-| `src/app/(app)/webhooks/`                       | Webhook route handlers        |
-| `src/app/(app)/checkout/success/page.tsx`       | Post-checkout page            |
+| File                                      | Purpose                       |
+| ----------------------------------------- | ----------------------------- |
+| `src/server/services/payment-service.ts`  | Unified payment orchestration |
+| `src/server/providers/stripe-provider.ts` | Stripe implementation         |
+| `src/server/providers/polar-provider.ts`  | Polar implementation          |
+| `src/server/actions/payments.ts`          | Payment server actions        |
+| `src/app/(app)/webhooks/`                 | Webhook route handlers        |
+| `src/app/(app)/checkout/success/page.tsx` | Post-checkout page            |

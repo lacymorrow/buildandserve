@@ -15,7 +15,7 @@ import {
 import { useAsyncAction } from "@/hooks/use-async-state";
 import { deleteAllPayments, importPayments, refreshAllPayments } from "@/server/actions/payments";
 
-type PaymentProvider = "lemonsqueezy" | "polar" | "stripe" | "all";
+type PaymentProvider = "polar" | "stripe" | "all";
 type ActionType = "import" | "delete" | "refresh";
 
 interface SingleProviderResult {
@@ -285,10 +285,6 @@ export function ImportPayments() {
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel>Import Payments</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => handleImport("lemonsqueezy")} disabled={loading}>
-          <FolderSyncIcon className="mr-2 h-4 w-4" />
-          Import Lemon Squeezy
-        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => handleImport("polar")} disabled={loading}>
           <FolderSyncIcon className="mr-2 h-4 w-4" />
           Import Polar

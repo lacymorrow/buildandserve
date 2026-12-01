@@ -59,13 +59,11 @@ const nextSteps: NextStep[] = [
   },
   {
     title: "Enable payments",
-    description: "Configure Stripe, Polar, or LemonSqueezy for subscriptions and one-time payments",
+    description: "Configure Stripe or Polar for subscriptions and one-time payments",
     icon: CreditCard,
     href: `${routes.docs}/payments`,
     isComplete:
-      !!env?.NEXT_PUBLIC_FEATURE_LEMONSQUEEZY_ENABLED ||
-      !!env?.NEXT_PUBLIC_FEATURE_STRIPE_ENABLED ||
-      !!env?.NEXT_PUBLIC_FEATURE_POLAR_ENABLED,
+      !!env?.NEXT_PUBLIC_FEATURE_STRIPE_ENABLED || !!env?.NEXT_PUBLIC_FEATURE_POLAR_ENABLED,
     isOptional: true,
     estimatedTime: "20 min",
   },

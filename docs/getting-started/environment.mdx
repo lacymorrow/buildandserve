@@ -95,9 +95,9 @@ ANTHROPIC_API_KEY=""
 #### Payments
 
 ```env
-# LemonSqueezy credentials
-LEMONSQUEEZY_API_KEY=""
-LEMONSQUEEZY_STORE_ID=""
+# Stripe credentials
+STRIPE_SECRET_KEY=""
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=""
 ```
 
 ### Node Environment
@@ -152,8 +152,8 @@ export const env = createEnv({
     ANTHROPIC_API_KEY: z.string().optional(),
 
     // Payments
-    LEMONSQUEEZY_API_KEY: z.string().optional(),
-    LEMONSQUEEZY_STORE_ID: z.string().optional(),
+    STRIPE_SECRET_KEY: z.string().optional(),
+    POLAR_ACCESS_TOKEN: z.string().optional(),
   },
 });
 ```

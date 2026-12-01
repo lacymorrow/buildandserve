@@ -2,9 +2,9 @@ import { Link } from "@/components/primitives/link";
 import { buttonVariants } from "@/components/ui/button";
 import { routes } from "@/config/routes";
 import { siteConfig } from "@/config/site-config";
-import { getOrdersByEmail } from "@/lib/lemonsqueezy";
 import { cn } from "@/lib/utils";
 import { auth } from "@/server/auth";
+import { hasPurchasedShipkit } from "@/server/services/shipkit-entitlement";
 
 export const DashboardButton = async () => {
   const session = await auth();
@@ -20,9 +20,7 @@ export const DashboardButton = async () => {
     );
   }
 
-  const orders = session.user.email ? await getOrdersByEmail(session.user.email) : [];
-
-  if (orders.length === 0) {
+  if (!(await hasPurchasedShipkit(session.user.id ?? ""))) {
     return (
       <Link href={routes.launch} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
         Get {siteConfig.title}

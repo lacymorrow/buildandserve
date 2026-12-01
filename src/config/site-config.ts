@@ -309,8 +309,8 @@ export const siteConfig: SiteConfig = {
   store: {
     id: "shipkit",
     products: {
-      // LemonSqueezy Checkout URLs use Variant IDs (not Product IDs)
-      // Format: variant UUID from LemonSqueezy dashboard
+      // Variant ids of the product. Rows from the removed Lemon Squeezy integration
+      // keep granting access when their `variant_id` matches `shipkit`.
       shipkit: "411883",
       // Examples:
       bones: "411883",

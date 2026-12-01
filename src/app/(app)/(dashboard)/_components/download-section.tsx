@@ -1,6 +1,6 @@
 import { DownloadIcon } from "lucide-react";
 import { GitHubOAuthButton } from "@/components/buttons/github-oauth-button";
-import { BuyButton } from "@/components/buttons/lemonsqueezy-buy-button";
+import { BuyButton } from "@/components/buttons/buy-button";
 import { LoginButton } from "@/components/buttons/sign-in-button";
 import { DashboardVercelDeploy } from "@/components/modules/deploy/dashboard-vercel-deploy";
 import { Link } from "@/components/primitives/link";

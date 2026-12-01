@@ -26,7 +26,7 @@ import { useSignInRedirectUrl } from "@/hooks/use-auth-redirect";
 import { cn } from "@/lib/utils";
 import styles from "@/styles/header.module.css";
 import type { User } from "@/types/user";
-import { BuyButton } from "../buttons/lemonsqueezy-buy-button";
+import { BuyButton } from "../buttons/buy-button";
 
 interface HeaderProps {
   navLinks?: NavLink[];

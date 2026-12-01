@@ -198,7 +198,7 @@ description: "1. Reply to every mention and comment within 2 hours"
 > - Next.js 16 (App Router)
 > - Drizzle + Postgres
 > - NextAuth v5
-> - Stripe + Lemon Squeezy
+> - Stripe + Polar
 > - Tailwind + shadcn/ui
 > - Payload CMS
 >
@@ -233,7 +233,7 @@ description: "1. Reply to every mention and comment within 2 hours"
 
 > A decision I made early that paid off: supporting 3 payment processors.
 >
-> Stripe, Lemon Squeezy, Polar.
+> Stripe, Polar.
 >
 > Users have strong opinions about payment providers. Let them choose.
 >
@@ -265,7 +265,7 @@ description: "1. Reply to every mention and comment within 2 hours"
 >
 > 3/6 Auth: ShipFast has NextAuth. Shipkit has NextAuth v5 + Better Auth + Payload + 9 OAuth providers + magic link + guest access.
 >
-> 4/6 Payments: ShipFast has Stripe. Shipkit has Stripe + Lemon Squeezy + Polar. Your business, your choice.
+> 4/6 Payments: ShipFast has Stripe. Shipkit has Stripe + Polar. Your business, your choice.
 >
 > 5/6 AI: ShipFast has basic OpenAI. Shipkit has OpenAI + Claude + Gemini + HuggingFace with streaming, token management, and pre-built API routes.
 >
@@ -484,7 +484,7 @@ description: "1. Reply to every mention and comment within 2 hours"
 > 3/5 SHIPKIT INCLUDES:
 >
 > - NextAuth v5 + Better Auth (9 providers)
-> - Stripe + Lemon Squeezy + Polar
+> - Stripe + Polar
 > - Payload CMS v3
 > - OpenAI + Claude + Gemini + HuggingFace
 > - 35 shadcn registry blocks

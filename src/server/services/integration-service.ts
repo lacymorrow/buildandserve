@@ -112,20 +112,6 @@ export async function getIntegrationStatuses(): Promise<CategorizedIntegrationSt
     adminUrl: stripeConfigured ? "https://dashboard.stripe.com/" : undefined,
   });
 
-  const lemonApiKey = !!env.LEMONSQUEEZY_API_KEY;
-  const lemonStoreId = !!env.LEMONSQUEEZY_STORE_ID;
-  const lemonWebhookSecret = !!env.LEMONSQUEEZY_WEBHOOK_SECRET;
-  const lemonConfigured = lemonApiKey && lemonStoreId;
-  addStatus("Payments", {
-    name: "Lemon Squeezy",
-    enabled: lemonConfigured,
-    configured: lemonConfigured,
-    message: lemonConfigured
-      ? `Configured (API Key & Store ID set)${lemonWebhookSecret ? ", Webhook Secret set." : ", Webhook Secret recommended."}`
-      : "Disabled (Missing LEMONSQUEEZY_API_KEY or LEMONSQUEEZY_STORE_ID).",
-    adminUrl: lemonConfigured ? "https://app.lemonsqueezy.com/" : undefined,
-  });
-
   const polarToken = !!env.POLAR_ACCESS_TOKEN;
   addStatus("Payments", {
     name: "Polar",

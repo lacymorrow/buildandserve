@@ -27,7 +27,6 @@ This directory contains comprehensive documentation for Shipkit's implementation
 ### Payment Integrations
 
 - [Stripe Integration](../integrations/payments/stripe.mdx) - Complete Stripe integration guide
-- [LemonSqueezy Integration](../integrations/payments/lemonsqueezy.mdx) - LemonSqueezy integration and webhook docs
 
 ## 🚀 Deployment & Architecture
 

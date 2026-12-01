@@ -152,11 +152,10 @@ If `APP_SECRET` is set, secrets like `PAYLOAD_SECRET` and `BETTER_AUTH_SECRET` a
 
 ### Payments
 
-| Flag                   | Enabled when                                     | Disable with                |
-| ---------------------- | ------------------------------------------------ | --------------------------- |
-| `LEMONSQUEEZY_ENABLED` | `LEMONSQUEEZY_API_KEY` + `LEMONSQUEEZY_STORE_ID` | `DISABLE_LEMONSQUEEZY=true` |
-| `STRIPE_ENABLED`       | `STRIPE_SECRET_KEY` + `STRIPE_PUBLISHABLE_KEY`   | `DISABLE_STRIPE=true`       |
-| `POLAR_ENABLED`        | `POLAR_ACCESS_TOKEN`                             | `DISABLE_POLAR=true`        |
+| Flag             | Enabled when                                   | Disable with          |
+| ---------------- | ---------------------------------------------- | --------------------- |
+| `STRIPE_ENABLED` | `STRIPE_SECRET_KEY` + `STRIPE_PUBLISHABLE_KEY` | `DISABLE_STRIPE=true` |
+| `POLAR_ENABLED`  | `POLAR_ACCESS_TOKEN`                           | `DISABLE_POLAR=true`  |
 
 ### Storage
 

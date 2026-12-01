@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
 import { routes } from "@/config/routes";
-import { siteConfig } from "@/config/site-config";
 import { auth } from "@/server/auth";
 import { isAdmin } from "@/server/services/admin-service";
 import { getRepo } from "@/server/services/github/github-service";
 import { getGitHubConnectionStatus } from "@/server/services/github/github-token-service";
 import { PaymentService } from "@/server/services/payment-service";
+import { hasPurchasedShipkit } from "@/server/services/shipkit-entitlement";
 import { checkVercelConnection } from "@/server/services/vercel/vercel-service";
 
 /** When the delivery repo last took a push. Null when the GitHub service is off. */
@@ -29,11 +29,7 @@ export async function getDashboardData() {
       isAdmin({ email: session.user.email || "", userId }),
       getGitHubConnectionStatus(userId),
       checkVercelConnection(userId),
-      PaymentService.hasUserPurchasedVariant({
-        userId,
-        variantId: siteConfig.store.products.shipkit ?? "",
-        provider: "lemonsqueezy",
-      }),
+      hasPurchasedShipkit(userId),
       PaymentService.hasUserActiveSubscription({ userId }),
       getKitUpdatedAt(),
     ]);

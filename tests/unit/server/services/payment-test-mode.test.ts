@@ -181,3 +181,56 @@ describe("rows with no recorded test_mode are unaffected in production (LAC-4890
     ).resolves.toBe(true);
   });
 });
+
+describe("legacy Lemon Squeezy rows keep granting without a provider", () => {
+  beforeEach(() => {
+    vi.stubEnv("NODE_ENV", "production");
+  });
+
+  const liveRow = (extra: Partial<FakeRow> = {}): FakeRow => ({
+    userId: USER,
+    orderId: "12345",
+    status: "completed",
+    metadata: JSON.stringify({ variant_id: PREMIUM_VARIANT, order_identifier: "abc-def" }),
+    ...extra,
+  });
+
+  it("getUserPaymentStatus is true for a live row with no provider enabled", async () => {
+    rows = [liveRow()];
+
+    await expect(PaymentService.getUserPaymentStatus(USER)).resolves.toBe(true);
+  });
+
+  it("getUserPaymentStatus refuses a test-mode row in production", async () => {
+    rows = [testModeRow()];
+
+    await expect(PaymentService.getUserPaymentStatus(USER)).resolves.toBe(false);
+  });
+
+  it("getUserPaymentStatus refuses a refunded row", async () => {
+    rows = [liveRow({ status: "refunded" })];
+
+    await expect(PaymentService.getUserPaymentStatus(USER)).resolves.toBe(false);
+  });
+
+  it("findUserPaymentByOrderReference matches the canonical id and the receipt identifier", async () => {
+    rows = [liveRow()];
+
+    for (const orderReference of ["12345", "abc-def"]) {
+      await expect(
+        PaymentService.findUserPaymentByOrderReference({ userId: USER, orderReference })
+      ).resolves.toMatchObject({ orderId: "12345" });
+    }
+    await expect(
+      PaymentService.findUserPaymentByOrderReference({ userId: USER, orderReference: "nope" })
+    ).resolves.toBeNull();
+  });
+
+  it("findUserPaymentByOrderReference refuses a test-mode row in production", async () => {
+    rows = [testModeRow()];
+
+    await expect(
+      PaymentService.findUserPaymentByOrderReference({ userId: USER, orderReference: "abc-def" })
+    ).resolves.toBeNull();
+  });
+});

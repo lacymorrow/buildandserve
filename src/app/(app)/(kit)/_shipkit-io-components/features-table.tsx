@@ -108,7 +108,7 @@ const comparisonData = [
       },
       {
         name: "Payment Processing",
-        description: "Lemon Squeezy integration with webhooks and subscription management",
+        description: "Stripe and Polar integrations with webhooks and subscription management",
         bones: false,
         muscles: true,
         brains: true,

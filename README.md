@@ -30,7 +30,7 @@ No environment variables needed to start! The setup wizard guides you through co
 ## What's Included
 
 - 🔐 **Authentication** - Auth.js, Better Auth, Clerk, Supabase, Stack ([details](docs/features/authentication.mdx))
-- 💳 **Payments** - Lemon Squeezy, Stripe, Polar ([details](docs/features/payments.mdx))
+- 💳 **Payments** - Stripe, Polar ([details](docs/features/payments.mdx))
 - 📝 **CMS** - Payload CMS v3 ([details](docs/features/cms.mdx))
 - 🎨 **Visual Editor** - Builder.io ([details](docs/features/visual-builder.mdx))
 - 📧 **Email** - Resend + magic links ([details](docs/features/email.mdx))

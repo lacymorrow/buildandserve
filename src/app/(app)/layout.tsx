@@ -24,11 +24,7 @@ export const viewport: Viewport = sharedViewport;
 
 // Only follow the payment provider import chain when a provider is enabled, so
 // the provider SDKs are not pulled into every importer of this layout.
-if (
-  buildTimeFeatures.STRIPE_ENABLED ||
-  buildTimeFeatures.LEMONSQUEEZY_ENABLED ||
-  buildTimeFeatures.POLAR_ENABLED
-) {
+if (buildTimeFeatures.STRIPE_ENABLED || buildTimeFeatures.POLAR_ENABLED) {
   const { initializePaymentProviders } = await import("@/server/providers");
   await initializePaymentProviders();
 }

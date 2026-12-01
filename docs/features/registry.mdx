@@ -61,7 +61,7 @@ If a file already exists in your project (for example `features-config.ts` or `c
 | Block       | Files | Description                                                       |
 | ----------- | ----- | ----------------------------------------------------------------- |
 | `auth`      | 42    | Auth.js v5 — OAuth, credentials, magic link, guest access         |
-| `payments`  | 31    | Stripe, Lemon Squeezy, Polar — checkout, webhooks, subscriptions  |
+| `payments`  | 31    | Stripe, Polar — checkout, webhooks, subscriptions                 |
 | `dashboard` | 64    | User dashboard — projects, teams, API keys, deployments, charts   |
 | `blog`      | 24    | MDX blog with author profiles, categories, feed-style timeline    |
 | `docs`      | 12    | Documentation system — sidebar, search, MDX rendering             |
@@ -374,7 +374,6 @@ npx shadcn add @shipkit/payments
 Unified payment system. Each provider auto-enables via env vars:
 
 - **Stripe:** `STRIPE_SECRET_KEY` + `STRIPE_PUBLISHABLE_KEY`
-- **Lemon Squeezy:** `LEMONSQUEEZY_API_KEY` + `LEMONSQUEEZY_STORE_ID`
 - **Polar:** `POLAR_ACCESS_TOKEN`
 
 Includes webhook handlers, checkout flows, subscription management, and buy buttons.

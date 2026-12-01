@@ -47,7 +47,6 @@ const rateLimitService = new RateLimitService();
 
 /** Payment provider id to the table row that configures it. */
 const PROVIDER_FEATURES = {
-  lemonsqueezy: "LEMONSQUEEZY",
   polar: "POLAR",
   stripe: "STRIPE",
 } as const satisfies Record<string, FeatureKey>;
@@ -331,13 +330,13 @@ export async function refreshAllPayments(): Promise<{
 export const createPayment = withFeature(
   // Guarded even though the body is still a stub, so whoever fills it in
   // inherits the refusal instead of having to remember it.
-  (data: { provider: "stripe" | "lemonsqueezy" | "polar" }) => PROVIDER_FEATURES[data.provider],
+  (data: { provider: "stripe" | "polar" }) => PROVIDER_FEATURES[data.provider],
   (): { success: boolean; error?: string; url?: string } => ({
     success: false,
     error: FEATURE_DISABLED_MESSAGE,
   }),
   async (_data: {
-    provider: "stripe" | "lemonsqueezy" | "polar";
+    provider: "stripe" | "polar";
     email?: string;
     productId?: string;
     variantId?: string;
@@ -348,7 +347,7 @@ export const createPayment = withFeature(
       // Session required before the body exists, for the same reason the
       // feature guard above is. This stub takes `email` and `amount` from the
       // caller, which is exactly the shape that made
-      // `createLemonSqueezyPayment` a hole (LAC-5209); whoever implements it
+      // the removed Lemon Squeezy payment action a hole (LAC-5209); whoever implements it
       // should have to delete a check rather than remember to add one.
       const session = await getSession();
       if (!session?.user?.id) {

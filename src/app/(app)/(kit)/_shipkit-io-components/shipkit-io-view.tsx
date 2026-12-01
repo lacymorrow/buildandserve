@@ -68,7 +68,7 @@ export function ShipkitIoView() {
             {
               question: "What do I actually get?",
               answer:
-                "A full Next.js 16 codebase. Auth (Better Auth + OAuth), database (Postgres + Drizzle), payments (LemonSqueezy), CMS (Payload), email (Resend), 100+ UI components (shadcn/ui), AI integrations, and deployment configs. You clone the repo and own the code forever.",
+                "A full Next.js 16 codebase. Auth (Better Auth + OAuth), database (Postgres + Drizzle), payments (Stripe and Polar), CMS (Payload), email (Resend), 100+ UI components (shadcn/ui), AI integrations, and deployment configs. You clone the repo and own the code forever.",
             },
             {
               question: "Is this a template or a framework?",
@@ -181,7 +181,7 @@ export function ShipkitIoView() {
             <div className="grid grid-cols-2 gap-x-8 gap-y-6 md:grid-cols-3">
               {[
                 { icon: LockKeyhole, label: "Auth", detail: "OAuth, magic link, RBAC" },
-                { icon: CreditCard, label: "Payments", detail: "Stripe, Lemon Squeezy, Polar" },
+                { icon: CreditCard, label: "Payments", detail: "Stripe, Polar" },
                 { icon: Database, label: "Database", detail: "Postgres + Drizzle ORM" },
                 { icon: FileText, label: "CMS", detail: "Payload CMS + MDX" },
                 { icon: BrainCircuit, label: "AI", detail: "OpenAI, Anthropic, RAG" },

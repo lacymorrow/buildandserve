@@ -20,7 +20,7 @@ import { createPolarCheckoutUrl } from "@/server/actions/payments";
 // Helper to check purchase status via API
 async function checkUserPurchasedProduct(
   productId: string,
-  provider?: "lemonsqueezy" | "polar"
+  provider?: "polar" | "stripe"
 ): Promise<{ success: boolean; purchased: boolean; message?: string }> {
   const params = new URLSearchParams({ productId });
   if (provider) params.set("provider", provider);

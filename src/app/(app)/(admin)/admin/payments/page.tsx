@@ -58,7 +58,7 @@ export default async function PaymentsPage({
         <PageHeader>
           <PageHeaderHeading>Payment Management</PageHeaderHeading>
           <PageHeaderDescription>
-            View and manage all payments from Lemon Squeezy and Polar.
+            View and manage all payments from Stripe and Polar.
           </PageHeaderDescription>
         </PageHeader>
         <div className="flex items-center gap-2">

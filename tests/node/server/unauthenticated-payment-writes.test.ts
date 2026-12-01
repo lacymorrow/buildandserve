@@ -46,7 +46,6 @@ const stripComments = (source: string) =>
 const PAYMENTS_ACTIONS = "src/server/actions/payments.ts";
 const SUCCESS_PAGE = "src/app/(app)/checkout/success/page.tsx";
 const POLAR_WEBHOOK = "src/app/(app)/webhooks/polar/route.ts";
-const LEMONSQUEEZY_WEBHOOK = "src/app/(app)/webhooks/lemonsqueezy/route.ts";
 const STRIPE_WEBHOOK = "src/app/(app)/webhooks/stripe/route.ts";
 const USER_SERVICE = "src/server/services/user-service.ts";
 
@@ -109,26 +108,6 @@ describe("the checkout success page", () => {
 });
 
 describe("payment webhook routes", () => {
-  it("verify a signature over the raw body before writing (Lemon Squeezy)", () => {
-    const code = stripComments(readSource(LEMONSQUEEZY_WEBHOOK));
-
-    expect(code).toContain("LEMONSQUEEZY_WEBHOOK_SECRET");
-    expect(code).toContain("timingSafeEqual");
-    // The body must be read raw. `request.json()` would re-serialize it and
-    // the HMAC is over the bytes Lemon Squeezy sent.
-    expect(code).toContain("await request.text()");
-
-    // Inside POST, the signature must be checked and the request refused
-    // before anything dispatches on the event name.
-    const post = code.slice(code.indexOf("export async function POST"));
-    const verifyAt = post.indexOf("verifyWebhookSignature(rawBody, signature)");
-    const dispatchAt = post.indexOf("switch (eventName)");
-    expect(verifyAt).toBeGreaterThan(-1);
-    expect(dispatchAt).toBeGreaterThan(-1);
-    expect(verifyAt).toBeLessThan(dispatchAt);
-    expect(post.slice(verifyAt, dispatchAt)).toContain("401");
-  });
-
   it("verify a signature before writing (Stripe)", () => {
     const code = stripComments(readSource(STRIPE_WEBHOOK));
 
@@ -192,10 +171,8 @@ describe("the set of modules that may write a payment row", () => {
     // cannot be reached without a provider signature or an admin session.
     const allowed = new Set([
       // Signature-verified provider ingestion.
-      LEMONSQUEEZY_WEBHOOK,
       STRIPE_WEBHOOK,
       // Provider import paths, reached only from admin-gated actions.
-      "src/server/providers/lemonsqueezy-provider.ts",
       "src/server/providers/polar-provider.ts",
       "src/server/providers/stripe-provider.ts",
       // The service that owns the table.

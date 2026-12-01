@@ -303,12 +303,6 @@ export const UserDrawer = ({ user, open, onClose }: UserDrawerProps) => {
                           Total: {user.totalPurchases} purchase
                           {user.totalPurchases !== 1 ? "s" : ""}
                         </Badge>
-                        {user.providerStatuses?.lemonsqueezy && (
-                          <Badge variant="outline" className="px-3 py-1">
-                            <CreditCard className="mr-1 h-4 w-4 text-yellow-500" />
-                            LemonSqueezy
-                          </Badge>
-                        )}
                         {user.providerStatuses?.polar && (
                           <Badge variant="outline" className="px-3 py-1">
                             <CreditCard className="mr-1 h-4 w-4 text-blue-500" />

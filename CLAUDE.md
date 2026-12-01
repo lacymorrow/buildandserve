@@ -118,7 +118,7 @@ One table: feature, status (`on`, `waiting`, `off`), and the missing keys with a
 
 ### Payment Processing
 
-- **Multiple providers** - Lemon Squeezy, Stripe, Polar
+- **Multiple providers** - Stripe, Polar
 - **Subscription management** - Plans, billing, webhooks
 - **Usage-based billing** - Flexible pricing models
 
@@ -293,7 +293,6 @@ Features auto-enable when their env vars are set. No manual flags needed.
 
 ```env
 AUTH_GITHUB_ID=              # + AUTH_GITHUB_SECRET → GitHub OAuth
-LEMONSQUEEZY_API_KEY=        # + LEMONSQUEEZY_STORE_ID → Lemon Squeezy payments
 STRIPE_SECRET_KEY=           # + STRIPE_PUBLISHABLE_KEY → Stripe payments
 BUILDER_API_KEY=             # → Builder.io visual editing
 RESEND_API_KEY=              # → Email (Resend)

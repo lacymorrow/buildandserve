@@ -79,7 +79,7 @@ Without `--creator-name`, the creator fields default to your project name/domain
 
 1. Copy `.env.example` to `.env` if you haven't already
 2. Update `DATABASE_URL` in `.env` with the new database name
-3. Fill in your LemonSqueezy variant IDs in the `store.products` section
+3. Fill in your product variant IDs in the `store.products` section
 4. Add your social links in the `social` section (Discord, LinkedIn, etc.)
 5. Replace `public/favicon.ico` and `public/og.png` with your own assets
 6. Restart your dev server
@@ -92,7 +92,7 @@ The rebrand script handles config values. You'll still want to update:
 - **Colors/theme**: Edit the CSS variables in `src/styles/theme.css` (`--color-1` through `--color-5` for accent colors). The page loader derives its gradient from these automatically. Clear or replace `src/styles/overrides.css` to remove Shipkit-specific brand overrides
 - **Content**: Update landing page copy, footer text, etc.
 - **Social links**: Fill in the empty fields in `siteConfig.social`
-- **Store products**: Add your LemonSqueezy variant IDs
+- **Store products**: Add your product variant IDs
 
 ## Feature Configuration
 

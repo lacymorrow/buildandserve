@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
 import { routes } from "@/config/routes";
-import { siteConfig } from "@/config/site-config";
 import { createRedirectUrl } from "@/lib/utils/redirect";
 import { auth } from "@/server/auth";
 import { isAdmin } from "@/server/services/admin-service";
 import { getGitHubConnectionStatus } from "@/server/services/github/github-token-service";
 import { PaymentService } from "@/server/services/payment-service";
+import { hasPurchasedShipkit } from "@/server/services/shipkit-entitlement";
 import { checkVercelConnection } from "@/server/services/vercel/vercel-service";
 
 export async function useDashboardData() {
@@ -22,11 +22,7 @@ export async function useDashboardData() {
       isAdmin({ email: session.user.email || "", userId }),
       getGitHubConnectionStatus(userId),
       checkVercelConnection(userId),
-      PaymentService.hasUserPurchasedVariant({
-        userId,
-        variantId: siteConfig.store.products.shipkit ?? "",
-        provider: "lemonsqueezy",
-      }),
+      hasPurchasedShipkit(userId),
       PaymentService.hasUserActiveSubscription({ userId }),
     ]);
 
