@@ -37,6 +37,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+// submitContactForm reads the client IP for its rate limit (LAC-6012).
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/logger", () => ({ logger: mocks.logger }));
 vi.mock("@/server/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/server/lib/auth", () => ({
