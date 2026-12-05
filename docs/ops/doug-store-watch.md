@@ -236,7 +236,7 @@ standard, and the output rules are what must match.
 
 ### Where the freshness job runs from (LAC-6457)
 
-`com.buildandserve.store-watch-freshness` does `cd /Users/lacy/repo/buildandserve-ops`,
+`com.buildandserve.store-watch-freshness` does `cd /Users/lacy/worktrees/buildandserve/main`,
 the worktree that tracks `main`, not `~/repo/buildandserve`, which is a shared tree
 parked on a feature branch where merged fixes to this script would never run. Do not
 repoint it back. Evidence is still read from `~/repo/buildandserve/store-watch-runs`:

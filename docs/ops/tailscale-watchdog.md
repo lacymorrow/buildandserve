@@ -248,7 +248,7 @@ launchctl list | grep tailscale-watchdog
 
 ```
 ~/Library/LaunchAgents/com.buildandserve.tailscale-watchdog.plist   the schedule
-~/repo/buildandserve-ops/scripts/tailscale-watchdog.sh              the script (checkout tracks main; the plist pulls --ff-only before each run)
+~/worktrees/buildandserve/main/scripts/tailscale-watchdog.sh              the script (checkout tracks main; the plist pulls --ff-only before each run)
 ~/.paperclip/tailscale-watchdog/tailscale-watchdog.log              the log to read
 ~/.paperclip/tailscale-watchdog/state                               the outage clock plus the rate caps' memory
 ~/.paperclip/tailscale-watchdog/last-ok                             the last cycle that found the host healthy
