@@ -376,3 +376,9 @@ appends a line here.
   thepurplehaze uses Shopify passwordless accounts, so `/account/register`
   redirects off-domain to `shopify.com/authentication/...` with an email-only
   form. raw-kratom TLS expires 2026-12-21, thepurplehaze 2026-12-12.
+- **2026-12-05** (LAC-9888) False incident, harness error. Shopify's hosted
+  auth page (`shopify.com/authentication/...`) now renders its email box as
+  `<input type="text" autocomplete="email">` instead of `type="email"`, so
+  `signup_form` read email=0 while the page showed the normal "Sign in or
+  create an account" form (screenshot checked). `checkSignup` now also matches
+  `autocomplete="email"`. Not a store outage; no ticket.
