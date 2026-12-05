@@ -506,7 +506,13 @@ async function checkSignup(spec: StoreSpec, page: Page, outDir: string): Promise
     // real credential input: a password field (classic) or an email field on
     // the account/auth flow (passwordless).
     const passwords = await page.locator('form input[type="password"]:visible').count();
-    const emails = await page.locator('form input[type="email"]:visible').count();
+    // Shopify's hosted auth page (2026-12-05) renders the email box outside a
+    // <form> and not as type="email", so match by any email-ish attribute.
+    const emails = await page
+      .locator(
+        'input[type="email"]:visible, input[autocomplete~="email"]:visible, input[name*="email" i]:visible, input[placeholder*="email" i]:visible, input[aria-label*="email" i]:visible',
+      )
+      .count();
     const landed = page.url();
     const onAuthFlow = /account|auth|login|register|customer/i.test(landed);
     const shot = path.join(outDir, `${spec.key}-signup.png`);
