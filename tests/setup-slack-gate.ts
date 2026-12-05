@@ -3,7 +3,7 @@
  *
  * The seven bash senders source `scripts/slack-send-gate.sh` from beside
  * themselves, which is exactly how launchd runs them: the plists `cd` into
- * `~/repo/buildandserve-ops` and exec `scripts/<sender>.sh`. So a sender test
+ * `~/worktrees/buildandserve/main` and exec `scripts/<sender>.sh`. So a sender test
  * spawns the real gate, and the gate's default state directory is
  * `~/.paperclip/state/slack-send-gate` on whoever ran the suite. That file is
  * a rolling seven-day counter, so without a directory of its own a sender test

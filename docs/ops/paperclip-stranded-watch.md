@@ -261,9 +261,9 @@ pulls while everything else looks healthy. See
 [the Tailscale watchdog](./tailscale-watchdog.md) for that host's resolver shape.
 
 The age comes from `FETCH_HEAD`, and **this checkout's own copy comes first**.
-`~/repo/buildandserve-ops` is not a plain clone: it is a `git worktree` of
+`~/worktrees/buildandserve/main` is not a plain clone: it is a `git worktree` of
 `~/repo/buildandserve`, so `--git-path FETCH_HEAD` points into
-`.git/worktrees/buildandserve-ops/` where its own pulls write, while the common
+`.git/worktrees/main/` where its own pulls write, while the common
 dir holds a second `FETCH_HEAD` that every other session's fetch in the main
 checkout touches. Reading the newer of the two would let a sibling's healthy
 fetch mask this checkout's stale one, which is the false negative being closed.
@@ -314,10 +314,18 @@ the morning this was written.
 
 ### Which copy runs, and why that is a check and not a detail
 
-The sweep runs it from **`~/repo/buildandserve-ops`**, a checkout that tracks
+The sweep runs it from **`~/worktrees/buildandserve/main`**, a checkout that tracks
 `main` and nothing else, and pulls `--ff-only` before each run. That is the same
 shape as the four launchd watches on this host (`store-watch-freshness`,
 `paperclip-lease-loss-retry`, `fleet-power-watch`, `tailscale-watchdog`).
+
+The path moved on 2026-12-05 (LAC-5286). It was `~/repo/buildandserve-ops` until
+2026-11-30, when Lacy's rule that new worktrees live under `~/worktrees/<repo>/<branch>`
+landed with a hook that enforces it, and the old directory went away. Nothing
+noticed for 3.6 days: `cd` into a missing directory exits 1, and the sweep's own
+guard treats rc 1 as "a report, not a failure", so this report and two launchd
+watches (`store-watch-freshness`, `tailscale-watchdog`) were dark and silent.
+Do not move it back under `~/repo`; the hook refuses that path.
 
 It used to run from `~/repo/buildandserve`, the shared checkout sessions and
 agents actually work in. On 2026-11-05 that checkout was parked on branch

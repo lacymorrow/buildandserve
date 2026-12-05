@@ -1083,7 +1083,7 @@ describe("readDeployState", () => {
       utimesSync(fetchHead, STALE_FETCH_AT / 1000, STALE_FETCH_AT / 1000);
     }
 
-    // `~/repo/buildandserve-ops` in miniature: a worktree whose own pull has
+    // `~/worktrees/buildandserve/main` in miniature: a worktree whose own pull has
     // gone stale (40h) while a sibling session keeps the shared FETCH_HEAD
     // fresh (1h). Both files exist, which is the production shape.
     precedenceWorktree = `${precedenceHost}-wt`;
@@ -1198,7 +1198,7 @@ describe("readDeployState", () => {
 
   /**
    * The production shape, and the reason the order is not "newest wins":
-   * `~/repo/buildandserve-ops` is a worktree of `~/repo/buildandserve`, so a
+   * `~/worktrees/buildandserve/main` is a worktree of `~/repo/buildandserve`, so a
    * sibling session's fetch keeps the shared FETCH_HEAD fresh while this
    * checkout's own pull is failing. Mutant: taking the newest of the two
    * candidates reddens this and nothing else.

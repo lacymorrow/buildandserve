@@ -1483,10 +1483,10 @@ export function readDeployState(
    * Two candidate paths, and the order is load-bearing: this checkout's OWN
    * `FETCH_HEAD` first, the shared one only when it has none.
    *
-   * `~/repo/buildandserve-ops`, the checkout the sweep runs this from, is not a
+   * `~/worktrees/buildandserve/main`, the checkout the sweep runs this from, is not a
    * plain clone -- it is a `git worktree` of `~/repo/buildandserve` (measured
    * 2026-11-05). So `--git-path FETCH_HEAD` points into
-   * `.git/worktrees/buildandserve-ops/`, which its own pulls write, while
+   * `.git/worktrees/main/`, which its own pulls write, while
    * `--git-common-dir` holds a second `FETCH_HEAD` that every other session's
    * fetch in the main checkout touches. Note `refs/remotes/origin/main` itself
    * is shared, so a sibling's full fetch does refresh it for this checkout too;
