@@ -376,3 +376,5 @@ appends a line here.
   thepurplehaze uses Shopify passwordless accounts, so `/account/register`
   redirects off-domain to `shopify.com/authentication/...` with an email-only
   form. raw-kratom TLS expires 2026-12-21, thepurplehaze 2026-12-12.
+
+- 2026-12-05: Shopify hosted auth page renders its email input outside a `<form>` and not as `type="email"`. signup_form now matches any visible email-ish input (false incident, LAC-9815).
