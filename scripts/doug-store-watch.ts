@@ -506,7 +506,11 @@ async function checkSignup(spec: StoreSpec, page: Page, outDir: string): Promise
     // real credential input: a password field (classic) or an email field on
     // the account/auth flow (passwordless).
     const passwords = await page.locator('form input[type="password"]:visible').count();
-    const emails = await page.locator('form input[type="email"]:visible').count();
+    const emails = await page
+      .locator(
+        'form input[type="email"]:visible, form input[inputmode="email"]:visible, form input[autocomplete~="email"]:visible',
+      )
+      .count();
     const landed = page.url();
     const onAuthFlow = /account|auth|login|register|customer/i.test(landed);
     const shot = path.join(outDir, `${spec.key}-signup.png`);
