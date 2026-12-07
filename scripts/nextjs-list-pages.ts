@@ -3,8 +3,8 @@
 // Usage:  node scripts/list-static.js
 // (make sure you ran `next build` first!)
 
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 
 const projectRoot = process.cwd();
 const nextDir = path.join(projectRoot, ".next");

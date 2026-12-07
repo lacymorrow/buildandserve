@@ -7,7 +7,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/prebuild-content.mjs && node scripts/sync-docs-images.mjs && fumadocs-mdx && next build --turbopack",
+    "build": "pnpm run generate && NODE_OPTIONS='--max-old-space-size=6144' next build --turbopack",
     "clean": "rm next-env.d.ts ; rm package-lock.json ; rm pnpm-lock.yaml ; rm bun.lockb ; rm -rf .next ; rm -rf node_modules ; rm -rf .turbo",
     "clean:cache": "rm -rf .next/cache",
     "doctor": "bun scripts/doctor.ts",
@@ -42,7 +42,7 @@
     "start": "next start",
     "upstream:setup": "tsx scripts/setup-upstream.ts",
     "upstream:pull": "tsx scripts/git-sync-upstream.ts",
-    "postinstall": "node scripts/prebuild-content.mjs && node scripts/sync-docs-images.mjs && fumadocs-mdx && npx next telemetry disable && git config core.hooksPath .githooks 2>/dev/null || true",
+    "postinstall": "pnpm run generate && npx next telemetry disable && git config core.hooksPath .githooks 2>/dev/null || true",
     "workers:build": "tsc -p ./tsconfig.workers.json",
     "workers:dev": "concurrently \"bun run workers:build\" \"tsc -p ./tsconfig.workers.json --watch\"",
     "test": "vitest run",
@@ -84,9 +84,7 @@
     "smoke:prod": "tsx scripts/smoke-prod.ts",
     "analyze:turbo": "bun run generate && next build --experimental-analyze",
     "verify:pr": "bash scripts/verify-pr.sh",
-    "payload:role": "cross-env PAYLOAD_CONFIG_PATH=src/payload.config.ts payload run scripts/payload-set-role.ts",
-    "prebuild": "node scripts/generate-providers.ts && node scripts/prebuild-content.mjs && node scripts/sync-docs-images.mjs && fumadocs-mdx",
-    "build:vercel": "node scripts/generate-providers.ts && node scripts/prebuild-content.mjs && NODE_OPTIONS='--max-old-space-size=6144' next build --turbopack"
+    "payload:role": "cross-env PAYLOAD_CONFIG_PATH=src/payload.config.ts payload run scripts/payload-set-role.ts"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "1.11.3",

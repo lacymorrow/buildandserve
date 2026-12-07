@@ -1,6 +1,6 @@
 "use server";
 
-import { EventEmitter } from "events";
+import { EventEmitter } from "node:events";
 
 // Create a global event emitter for visitor locations
 const visitorEvents = new EventEmitter();

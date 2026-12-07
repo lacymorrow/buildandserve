@@ -1,7 +1,6 @@
 import { Link } from "@/components/primitives/link-with-transition";
 import { siteConfig } from "@/config/site-config";
 import { ArrowLeft } from "lucide-react";
-import { Logo } from "@/components/assets/logo";
 import { Icon } from "@/components/assets/icon";
 export const BlogHero = () => {
   return (

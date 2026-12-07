@@ -22,7 +22,6 @@
  * ```
  */
 
-import * as React from "react";
 import { Link } from "@/components/primitives/link-with-transition";
 import Image from "next/image";
 import { cn } from "@/lib/utils";

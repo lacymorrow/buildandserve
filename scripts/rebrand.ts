@@ -16,10 +16,10 @@
  * All arguments are optional. If not provided, the script will prompt for them.
  */
 
-import { execSync } from "child_process";
-import fs from "fs";
-import path from "path";
-import readline from "readline";
+import { execSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
 
 // Parse command line arguments
 const args = process.argv.slice(2);

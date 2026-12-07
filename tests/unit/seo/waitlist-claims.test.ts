@@ -41,13 +41,17 @@ const ROOT = process.cwd();
 // A fork that dropped the registry (LAC-8213) has no artifact to scan.
 const hasRegistry = existsSync(join(ROOT, "registry.json"));
 
-/** Every surface that can publish waitlist copy: source, action, and artifact. */
+/**
+ * Every surface that can publish waitlist copy: source, action, and artifact.
+ * A fork that removed the waitlist page (buildandserve, 6e019784) still ships
+ * the action and its welcome email, so a missing path is skipped, not fatal.
+ */
 const SCANNED_PATHS = [
   "src/app/(app)/waitlist",
   "src/server/actions/waitlist-actions.ts",
   "src/server/services/waitlist-service.ts",
   ...(hasRegistry ? ["public/r/waitlist.json"] : []),
-];
+].filter((path) => existsSync(join(ROOT, path)));
 
 const collectFiles = (path: string): string[] => {
   if (!statSync(path).isDirectory()) return [path];

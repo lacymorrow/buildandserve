@@ -1,27 +1,25 @@
 {
   "generated": {
     "biome": "2.6.3",
-    "at": "2026-11-04"
+    "at": "2026-12-07"
   },
   "rules": {
-    "lint/a11y/noSvgWithoutTitle": 48,
+    "lint/a11y/noSvgWithoutTitle": 26,
     "lint/complexity/noBannedTypes": 3,
-    "lint/complexity/noStaticOnlyClass": 5,
+    "lint/complexity/noStaticOnlyClass": 4,
     "lint/complexity/noUselessFragments": 1,
     "lint/complexity/useMathMinMax": 1,
     "lint/correctness/noComponentHookFactories": 14,
-    "lint/correctness/noUnusedFunctionParameters": 12,
-    "lint/correctness/noUnusedImports": 3,
-    "lint/correctness/noUnusedVariables": 6,
-    "lint/performance/noDynamicNamespaceImportAccess": 1,
-    "lint/performance/noImgElement": 12,
-    "lint/style/noNonNullAssertion": 79,
+    "lint/correctness/noUnusedFunctionParameters": 9,
+    "lint/correctness/noUnusedVariables": 3,
+    "lint/performance/noImgElement": 14,
+    "lint/style/noNonNullAssertion": 62,
     "lint/style/useConst": 20,
     "lint/suspicious/noConsole": 1,
-    "lint/suspicious/noDocumentCookie": 5,
-    "lint/suspicious/noExplicitAny": 262,
+    "lint/suspicious/noDocumentCookie": 2,
+    "lint/suspicious/noExplicitAny": 195,
     "lint/suspicious/noTemplateCurlyInString": 1,
     "suppressions/incorrect": 1,
-    "suppressions/unused": 34
+    "suppressions/unused": 33
   }
 }

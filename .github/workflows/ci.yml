@@ -50,6 +50,10 @@ jobs:
         with:
           node-version: "22"
           cache: pnpm
+      # The lint scripts call bun (`bun run lint:biome`, `bun scripts/biome-ratchet.ts`),
+      # and ubuntu-latest has no bun: without this the job dies on `bun: not found`
+      # before linting anything (LAC-6151).
+      - uses: oven-sh/setup-bun@v2
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint
 

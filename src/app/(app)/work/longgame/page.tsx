@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { constructMetadata } from "@/config/metadata";
 import Image from "next/image";
 import { Link } from "@/components/primitives/link-with-transition";
-import { ArrowLeft, ExternalLink, Calendar, Users, Gamepad2 } from "lucide-react";
+import { Calendar, Users, Gamepad2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
