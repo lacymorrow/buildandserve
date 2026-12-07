@@ -37,7 +37,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
-// submitContactForm reads the client IP for its rate limit (LAC-6012).
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/logger", () => ({ logger: mocks.logger }));
 vi.mock("@/server/auth", () => ({ auth: mocks.auth }));
@@ -107,7 +106,6 @@ vi.mock("@/server/services/deployment-service", () => ({
 }));
 
 import { signUpWithCredentialsAction } from "@/server/actions/auth";
-import { submitContactForm } from "@/server/actions/contact";
 import { deployPrivateRepository } from "@/server/actions/deploy-private-repo";
 import { uploadFileAction } from "@/server/actions/file";
 import { FEATURE_DISABLED_MESSAGE } from "@/server/feature-guard";
@@ -211,33 +209,10 @@ describe("a disabled feature refuses its server action", () => {
    * effect in the service, which grants nothing when the feature is off.
    */
 
-  describe("DISABLE_RESEND", () => {
-    const form = () => {
-      const data = new FormData();
-      data.set("name", "Sender");
-      data.set("contactInfo", "sender@example.test");
-      data.set("message", "a message long enough for the schema");
-      data.set("newsletter", "false");
-      return data;
-    };
-
-    it("sends while the feature is on", async () => {
-      mocks.resendSend.mockResolvedValue({ id: "email_1" });
-
-      await expect(submitContactForm(form())).resolves.toMatchObject({ success: true });
-      expect(mocks.resendSend).toHaveBeenCalledTimes(1);
-    });
-
-    it("refuses the contact form and never sends mail", async () => {
-      process.env.DISABLE_RESEND = "true";
-
-      await expect(submitContactForm(form())).resolves.toEqual({
-        success: false,
-        error: FEATURE_DISABLED_MESSAGE,
-      });
-      expect(mocks.resendSend).not.toHaveBeenCalled();
-    });
-  });
+  /*
+   * `DISABLE_RESEND` no longer gates the contact form: it sends through the
+   * shared mail service, not this site's Resend key (LAC-9922).
+   */
 
   describe("DISABLE_S3 and DISABLE_VERCEL_BLOB", () => {
     const form = () => {

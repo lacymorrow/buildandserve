@@ -162,7 +162,6 @@ import { disconnectGitHub } from "@/server/actions/github";
 import { createPayment, createPolarCheckoutUrl } from "@/server/actions/payments";
 import { addAudienceUser, sendFeedback } from "@/server/actions/resend-actions";
 import { markVercelConnectionAttempt } from "@/server/actions/settings";
-import { addContactToAudience } from "@/server/actions/subscribe";
 import { addToWaitlist } from "@/server/actions/waitlist-actions";
 import { FEATURE_DISABLED_MESSAGE } from "@/server/feature-guard";
 
@@ -343,13 +342,6 @@ const CASES: ReadonlyArray<GuardedCase> = [
     untouched: () => [mocks.dbUpdate, mocks.auth],
   },
   {
-    name: "subscribe.addContactToAudience",
-    env: { DISABLE_RESEND: "true" },
-    call: () => addContactToAudience("a@b.test"),
-    expect: { success: false, error: FEATURE_DISABLED_MESSAGE },
-    untouched: () => [mocks.resendContactsCreate],
-  },
-  {
     name: "resend-actions.addAudienceUser",
     env: { DISABLE_RESEND: "true" },
     call: () => addAudienceUser("a@b.test"),
@@ -443,12 +435,6 @@ describe("the guard does not refuse a feature that is on", () => {
     delete process.env.ENABLE_AUTH_GUEST;
     await expect(signInWithOAuthAction({ providerId: "guest" })).rejects.toThrow();
     expect(mocks.signInWithOAuth).not.toHaveBeenCalled();
-  });
-
-  it("lets a contact-audience add through", async () => {
-    mocks.resendContactsCreate.mockResolvedValue({ id: "c_1" });
-    await expect(addContactToAudience("a@b.test")).resolves.toMatchObject({ success: true });
-    expect(mocks.resendContactsCreate).toHaveBeenCalledTimes(1);
   });
 });
 
