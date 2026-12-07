@@ -2,10 +2,7 @@
 
 import { env } from "@/env";
 import { resend } from "@/lib/resend";
-import {
-  FEATURE_DISABLED_MESSAGE,
-  withFeature,
-} from "@/server/feature-guard";
+import { FEATURE_DISABLED_MESSAGE, withFeature } from "@/server/feature-guard";
 
 /**
  * Adds a contact to the Resend audience.
