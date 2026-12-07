@@ -96,6 +96,7 @@ vi.mock("@/server/providers", () => ({
 }));
 
 const { PaymentService } = await import("@/server/services/payment-service");
+const { siteConfig } = await import("@/config/site-config");
 
 beforeEach(() => {
   mocks.rows.clear();
@@ -133,7 +134,7 @@ describe("PaymentService.upsertCustomer", () => {
       email: "a@b.com",
     });
 
-    expect(row?.sourceApp).toBe("Shipkit");
+    expect(row?.sourceApp).toBe(siteConfig.name);
   });
 
   it("updates in place when the same event is replayed, rather than duplicating", async () => {

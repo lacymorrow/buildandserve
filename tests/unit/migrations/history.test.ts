@@ -1,13 +1,30 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const dir = path.join(process.cwd(), "src/migrations");
-const journal = JSON.parse(readFileSync(path.join(dir, "meta/_journal.json"), "utf8")) as {
+const journalPath = path.join(dir, "meta/_journal.json");
+
+/**
+ * A fork may keep no migration history at all: buildandserve dropped its
+ * migrations in 192e53ba (L/122). Upstream's baseline is not a substitute,
+ * because its SQL hardcodes upstream's table prefix. What must never exist is a
+ * journal that names SQL files that are gone, which is what a merge left behind
+ * here until LAC-6151 and which makes `db:migrate` fail.
+ */
+const hasHistory = existsSync(journalPath);
+const journal = (hasHistory ? JSON.parse(readFileSync(journalPath, "utf8")) : { entries: [] }) as {
   entries: { idx: number; tag: string; when: number }[];
 };
 
-describe("migration history", () => {
+describe("migration directory", () => {
+  it("has a journal whenever it has SQL migrations", () => {
+    const sqlFiles = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".sql")) : [];
+    if (sqlFiles.length > 0) expect(hasHistory).toBe(true);
+  });
+});
+
+describe.skipIf(!hasHistory)("migration history", () => {
   it("has a SQL file and a snapshot for every journal entry, in order", () => {
     expect(journal.entries.length).toBeGreaterThan(0);
     journal.entries.forEach((entry, i) => {

@@ -242,7 +242,7 @@ export const siteConfig: SiteConfig = {
     twitter_follow: "https://twitter.com/intent/follow?screen_name=buildandserve",
     x: "https://x.com/buildandserve",
     x_follow: "https://x.com/intent/follow?screen_name=buildandserve",
-    github: "https://github.com/buildandserve/buildandserve",
+    github: "https://github.com/shipkit-io/bones",
   },
 
   // Configure social profiles here. Leave any you don't use as empty strings.
@@ -260,9 +260,9 @@ export const siteConfig: SiteConfig = {
   },
 
   repo: {
-    owner: "buildandserve",
-    name: "buildandserve",
-    url: "https://github.com/buildandserve/buildandserve",
+    owner: "shipkit-io",
+    name: "bones",
+    url: "https://github.com/shipkit-io/bones",
     format: {
       // Placeholder format functions - assigned below
       clone: () => "",

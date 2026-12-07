@@ -25,6 +25,13 @@ const packageJson = readJson("package.json");
 const vercelJson = readJson("vercel.json");
 const scripts: Record<string, string> = packageJson.scripts ?? {};
 
+/**
+ * The script runner this repo installs with. Shipkit runs bun; a fork that
+ * installs with pnpm (buildandserve) cannot call bun from postinstall, because
+ * its CI runners have no bun. The single-build-path rule is the same either way.
+ */
+const RUN = String(packageJson.packageManager ?? "").startsWith("pnpm") ? "pnpm run" : "bun run";
+
 /** Every step that has to run before `next build` sees the tree. */
 const GENERATION_STEPS = [
   "scripts/generate-providers.ts",
@@ -35,7 +42,7 @@ const GENERATION_STEPS = [
 
 describe("build scripts", () => {
   it("has Vercel run the same build script as a developer", () => {
-    expect(vercelJson.buildCommand).toBe("bun run build");
+    expect(vercelJson.buildCommand).toBe(`${RUN} build`);
   });
 
   it("defines exactly one build script", () => {
@@ -50,8 +57,8 @@ describe("build scripts", () => {
   });
 
   it("runs generation before next build", () => {
-    expect(scripts.build).toContain("bun run generate");
-    const generateIndex = scripts.build.indexOf("bun run generate");
+    expect(scripts.build).toContain(`${RUN} generate`);
+    const generateIndex = scripts.build.indexOf(`${RUN} generate`);
     const nextBuildIndex = scripts.build.indexOf("next build");
     expect(generateIndex).toBeGreaterThanOrEqual(0);
     expect(nextBuildIndex).toBeGreaterThan(generateIndex);
@@ -74,6 +81,6 @@ describe("build scripts", () => {
   });
 
   it("generates the same content at install time", () => {
-    expect(scripts.postinstall).toContain("bun run generate");
+    expect(scripts.postinstall).toContain(`${RUN} generate`);
   });
 });
