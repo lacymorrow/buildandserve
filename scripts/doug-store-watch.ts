@@ -506,7 +506,11 @@ async function checkSignup(spec: StoreSpec, page: Page, outDir: string): Promise
     // real credential input: a password field (classic) or an email field on
     // the account/auth flow (passwordless).
     const passwords = await page.locator('form input[type="password"]:visible').count();
-    const emails = await page.locator('form input[type="email"]:visible').count();
+    // Shopify's hosted login switched to type="text" autocomplete="email" on
+    // 2026-12-07 (LAC-9992), so match the email autocomplete hint too.
+    const emails = await page
+      .locator('form input[type="email"]:visible, form input[autocomplete~="email"]:visible')
+      .count();
     const landed = page.url();
     const onAuthFlow = /account|auth|login|register|customer/i.test(landed);
     const shot = path.join(outDir, `${spec.key}-signup.png`);

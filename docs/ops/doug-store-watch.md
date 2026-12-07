@@ -376,3 +376,7 @@ appends a line here.
   thepurplehaze uses Shopify passwordless accounts, so `/account/register`
   redirects off-domain to `shopify.com/authentication/...` with an email-only
   form. raw-kratom TLS expires 2026-12-21, thepurplehaze 2026-12-12.
+- 2026-12-07 (LAC-9992): Shopify's hosted login at `shopify.com/authentication/...`
+  now renders the email field as `input[type="text"][autocomplete="email"]`, not
+  `type="email"`. The signup check flagged a false `email=0`; the form was fine
+  (screenshot showed it). The locator now also accepts `autocomplete~="email"`.
