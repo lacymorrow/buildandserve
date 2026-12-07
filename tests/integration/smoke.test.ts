@@ -9,7 +9,7 @@
  */
 
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { users } from "@/server/db/schema";
 import { getTestDb } from "../helpers/test-db";
 

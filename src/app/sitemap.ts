@@ -1,7 +1,7 @@
-import type { Buffer } from "buffer";
-import { readdir, stat } from "fs/promises";
+import type { Buffer } from "node:buffer";
+import { readdir, stat } from "node:fs/promises";
 import type { MetadataRoute } from "next";
-import { join } from "path";
+import { join } from "node:path";
 import { routes } from "@/config/routes";
 import { offerings } from "@/config/service-offerings";
 import { siteConfig } from "@/config/site-config";
