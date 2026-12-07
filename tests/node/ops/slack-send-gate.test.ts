@@ -463,7 +463,7 @@ describe("the declared-ceiling registry", () => {
     }
   });
 
-  it("carries the measured peak beside each declared ceiling, so the digest can print the gap", async () => {
+  it("carries the peak each ceiling was set from beside it, as a fixed constant", async () => {
     const { stdout } = await run("bash", [GATE, "--registry"]);
     const rows = stdout
       .split("\n")
@@ -473,6 +473,18 @@ describe("the declared-ceiling registry", () => {
     const governor = rows.find((r) => r[0] === "usage-governor");
     expect(governor?.[1]).toBe("150");
     expect(governor?.[2]).toBe("93");
+  });
+
+  it("never labels column 3 as measured, in the usage block or the registry comment (LAC-10078)", async () => {
+    // Column 3 is a constant. Labelled `measured-peak`, it was published to
+    // Lacy as live weekly traffic: 93 of 150 when the real count was 10.
+    const src = await readFile(GATE, "utf8");
+    const usage = src.split("\n").find((l) => l.includes("slack-send-gate.sh --registry"));
+    expect(usage).toContain("peak-at-ceiling-set");
+    expect(usage).not.toMatch(/measured/);
+    const header = src.slice(0, src.indexOf("slack_gate_registry() {"));
+    expect(header).not.toMatch(/measured-peak|measured peak/);
+    expect(header).toMatch(/never moves/);
   });
 
   it("labels the count as rolling 7d and per host, from one place (LAC-8667)", async () => {

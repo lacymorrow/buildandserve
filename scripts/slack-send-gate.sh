@@ -45,7 +45,7 @@
 #
 # Usage, executed (the three TypeScript watchers, and operators):
 #   printf '%s' "$text" | slack-send-gate.sh --check <sender-id> <channel>
-#   slack-send-gate.sh --registry      # sender<TAB>ceiling<TAB>measured-peak
+#   slack-send-gate.sh --registry      # sender<TAB>ceiling<TAB>peak-at-ceiling-set (fixed, not live)
 #   slack-send-gate.sh --ceiling <id>  # the number this sender is held to
 #   slack-send-gate.sh --floor
 #   slack-send-gate.sh --window        # how to label a count: rolling 7d, per host
@@ -109,10 +109,15 @@ SLACK_GATE_LAST_DECISION=""
 
 # --- the declared-ceiling registry -----------------------------------------
 #
-# Three columns: sender id, declared ceiling, measured peak week over the 30
-# days to 2026-11-19. The peak is carried so the Sunday digest (LAC-8648) can
-# print declared against actual, which is the number the CEO said they are
-# waiting on before setting any fleet-wide total. Do not invent that total here.
+# Three columns: sender id, declared ceiling, peak-at-ceiling-set. Column 3 is
+# the busiest week over the 30 days to 2026-11-19, written in once as the
+# evidence each ceiling was set from. It is a constant and never moves. It is
+# NOT this week's traffic: the 2026-11-30 Sunday card read it as live and
+# reported the governor at 93 of 150 when the real rolling 7d count was 10
+# (LAC-10069, LAC-10078). The live count is in `decisions.jsonl` under the
+# state directory below; read that. Do not add a live count here either.
+# `--registry` is the declaration, the decision log is the measurement.
+# The CEO's fleet-wide total is still not set here. Do not invent it.
 #
 # The count is per host, and so is every ceiling below. State lives in
 # `$HOME/.paperclip/state/slack-send-gate`, one copy per machine, so a sender
@@ -134,13 +139,13 @@ SLACK_GATE_LAST_DECISION=""
 # centralised, and the label lives in one place: `--window` prints it, so the
 # Sunday digest (LAC-8648) cannot drift from the thing it is reporting.
 #
-# The measured-peak column is the other half of this. It was counted from Slack
+# The peak-at-ceiling-set column is the other half of this. It was counted from Slack
 # DM history, which is fleet-wide, while the ceiling it sits next to is per
 # host. Declared-against-actual is still the right comparison for spotting a
 # runaway, but 93 is every host's governor added together and 150 is one host's
 # allowance. Do not subtract them and call the difference headroom.
 #
-# The ceilings are set from the measured peak with headroom, not from the
+# The ceilings are set from the 30-day peak with headroom, not from the
 # decision's "~10/wk" observation, and that is the whole risk this ticket flags.
 # Over 30 days the peak weeks were 93, 28, 24, 23, 20, 13, 12, 8, 7, 6, 5. A
 # bare default of 7 would not have gagged three senders; it would have gagged
@@ -150,8 +155,9 @@ SLACK_GATE_LAST_DECISION=""
 slack_gate_registry() {
   # The usage governor is 178 of 558 DMs in 30 days, 32% of the channel, and 93
   # of them landed in one week. That is the real finding here and 150 is not a
-  # defence of it: it is a number high enough not to gag the governor while the
-  # digest puts 150-against-93 in front of the CEO every Sunday.
+  # defence of it: it is a number high enough not to gag the governor. The 93
+  # below is that 30-day peak, frozen; the Sunday card takes the live count
+  # from decisions.jsonl, not from here (LAC-10078).
   printf 'usage-governor\t150\t93\n'
   printf 'fleet-dark-watch\texempt\t24\n'
   printf 'fleet-power-watch\t60\t28\n'
