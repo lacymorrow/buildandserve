@@ -376,3 +376,10 @@ appends a line here.
   thepurplehaze uses Shopify passwordless accounts, so `/account/register`
   redirects off-domain to `shopify.com/authentication/...` with an email-only
   form. raw-kratom TLS expires 2026-12-21, thepurplehaze 2026-12-12.
+- 2026-12-07 (LAC-10004): the scheduled 08:00/20:00 runs reported
+  `purplehaze:signup_form` failing (email=0) on Dec 5, 6 and 7, and each manual
+  rerun ~90s later passed. The screenshot from the failing run showed the email
+  field. Shopify's hosted auth page renders the field client-side, slower on a
+  cold run, and the check counted after a fixed 3s sleep. It now waits up to 15s
+  for a credential field. A signup_form fail whose screenshot shows the field is
+  a harness bug, not a store incident.

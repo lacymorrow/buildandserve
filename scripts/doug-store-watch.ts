@@ -501,12 +501,21 @@ async function checkSignup(spec: StoreSpec, page: Page, outDir: string): Promise
   try {
     const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
     const code = res?.status() ?? 0;
-    await page.waitForTimeout(3_000);
     // A 200 proves nothing on storefronts that serve a soft-404, so require a
     // real credential input: a password field (classic) or an email field on
     // the account/auth flow (passwordless).
-    const passwords = await page.locator('form input[type="password"]:visible').count();
-    const emails = await page.locator('form input[type="email"]:visible').count();
+    // Shopify's hosted auth page renders its email field client-side and often
+    // takes longer than a fixed 3s on a cold run: the 08:00/20:00 runs counted
+    // 0 fields while the screenshot taken a moment later showed the field
+    // (LAC-10004, 4 false incidents Dec 5-7). Wait for a field, don't sleep.
+    const credential = page.locator(
+      'input[type="password"]:visible, input[type="email"]:visible, input[name="email"]:visible, input[autocomplete="email"]:visible',
+    );
+    await credential.first().waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+    const passwords = await page.locator('input[type="password"]:visible').count();
+    const emails = await page
+      .locator('input[type="email"]:visible, input[name="email"]:visible, input[autocomplete="email"]:visible')
+      .count();
     const landed = page.url();
     const onAuthFlow = /account|auth|login|register|customer/i.test(landed);
     const shot = path.join(outDir, `${spec.key}-signup.png`);
