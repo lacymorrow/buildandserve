@@ -1,15 +1,17 @@
 import { sql } from "drizzle-orm";
-import { resend } from "@/lib/resend";
+import { sendViaMailService } from "@/lib/mail-service";
 import { generateFeedbackMailto } from "@/lib/utils/email-utils";
 import { db } from "@/server/db";
 import { feedback } from "@/server/db/schema";
-import { isFeatureEnabled } from "@/server/feature-guard";
-import { sendFeedbackEmail } from "@/server/services/resend-service";
 
 export interface CreateFeedbackInput {
   content: string;
   source: "dialog" | "popover";
   metadata?: Record<string, unknown>;
+  /** Ms from mount to submit, measured in the browser. The mail service rejects under 3s. */
+  timeOnPageMs?: number;
+  /** Optional reply-to. A sentinel address (test@test.com) routes the mail to the test inbox. */
+  email?: string;
 }
 
 export interface FeedbackResult {
@@ -22,7 +24,7 @@ export interface FeedbackResult {
 
 export const createFeedback = async (
   input: CreateFeedbackInput,
-  options?: { skipEmail?: boolean }
+  options?: { skipEmail?: boolean; ip?: string }
 ): Promise<FeedbackResult> => {
   try {
     if (!input.content) {
@@ -63,25 +65,17 @@ export const createFeedback = async (
       }
     }
 
-    // Try to send email notification if not skipped
+    // Notify through the shared mail service (LAC-9922 step 5). Any refusal, including a
+    // missing secret, falls back to the visitor's own mail client rather than claiming it went.
     if (!options?.skipEmail) {
-      if (!resend || !isFeatureEnabled("RESEND")) {
-        // Resend unconfigured or turned off with DISABLE_RESEND. Both mean the
-        // same thing to the caller, so take the designed fallback rather than
-        // refusing: the row is still written and the user gets a mailto link.
-        return {
-          success: true,
-          requiresEmailFallback: true,
-          mailtoLink: generateFeedbackMailto(input.content, input.source),
-          data: dbResult,
-        };
-      }
-
-      try {
-        await sendFeedbackEmail(input.content);
-      } catch (emailError) {
-        console.warn("Failed to send feedback email:", emailError);
-        // Email failed but we saved to DB - suggest fallback
+      const sent = await sendViaMailService({
+        kind: "feedback",
+        message: input.content,
+        email: input.email,
+        timeOnPageMs: input.timeOnPageMs ?? 0,
+        ip: options?.ip ?? "unknown",
+      });
+      if (!sent.ok) {
         return {
           success: true,
           requiresEmailFallback: true,

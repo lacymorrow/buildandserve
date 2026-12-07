@@ -26,16 +26,30 @@ const DEFAULT_MAIL_SERVICE_URL = "https://mail.lacy.sh";
 
 export const MAIL_SECRET_ENV = "MAIL_SECRET_BUILDANDSERVE_COM";
 
-export interface MailServiceSubmission {
-  name: string;
-  /** Reply-to. The service requires a valid address and uses it for sentinel detection. */
-  email: string;
+interface SubmissionBase {
   message: string;
   /** Hidden field. A value means a bot; the service answers with a fake success. */
   honeypot?: string;
   timeOnPageMs: number;
   ip: string;
 }
+
+export interface ContactSubmission extends SubmissionBase {
+  kind?: "contact";
+  name: string;
+  /** Reply-to. The service requires a valid address and uses it for sentinel detection. */
+  email: string;
+}
+
+/** The feedback widget has one text box, so the service takes name and email as optional. A
+ *  given email becomes the reply-to and is what marks a form-test run as a sentinel (LAC-10159). */
+export interface FeedbackSubmission extends SubmissionBase {
+  kind: "feedback";
+  name?: string;
+  email?: string;
+}
+
+export type MailServiceSubmission = ContactSubmission | FeedbackSubmission;
 
 export type MailServiceResult = { ok: true; id?: string } | { ok: false; error: string };
 

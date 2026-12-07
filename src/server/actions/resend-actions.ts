@@ -3,23 +3,9 @@
 import { env } from "@/env";
 import { resend } from "@/lib/resend";
 import {
-  assertFeatureEnabled,
   FEATURE_DISABLED_MESSAGE,
   withFeature,
 } from "@/server/feature-guard";
-import { sendFeedbackEmail } from "@/server/services/resend-service";
-
-export const sendFeedback = async (content: string): Promise<void> => {
-  // Returns void and rethrows, so there is no shape to refuse into.
-  assertFeatureEnabled("RESEND");
-
-  try {
-    await sendFeedbackEmail(content);
-  } catch (error) {
-    console.error("Error in sendFeedback action:", error);
-    throw error;
-  }
-};
 
 /**
  * Adds a contact to the Resend audience.

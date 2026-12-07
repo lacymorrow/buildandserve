@@ -33,7 +33,6 @@ const mocks = vi.hoisted(() => ({
   betterAuthReset: vi.fn(),
   resendSend: vi.fn(),
   resendContactsCreate: vi.fn(),
-  sendFeedbackEmail: vi.fn(),
   addWaitlistEntry: vi.fn(async () => ({ id: 1 })),
   isEmailOnWaitlist: vi.fn(async () => false),
   deleteFile: vi.fn(),
@@ -108,9 +107,6 @@ vi.mock("@/lib/resend", () => ({
     contacts: { create: mocks.resendContactsCreate },
   },
 }));
-vi.mock("@/server/services/resend-service", () => ({
-  sendFeedbackEmail: mocks.sendFeedbackEmail,
-}));
 vi.mock("@/server/services/waitlist-service", () => ({
   addWaitlistEntry: mocks.addWaitlistEntry,
   isEmailOnWaitlist: mocks.isEmailOnWaitlist,
@@ -160,7 +156,7 @@ import { initiateDeployment } from "@/server/actions/deployment-actions";
 import { deleteFileAction } from "@/server/actions/file";
 import { disconnectGitHub } from "@/server/actions/github";
 import { createPayment, createPolarCheckoutUrl } from "@/server/actions/payments";
-import { addAudienceUser, sendFeedback } from "@/server/actions/resend-actions";
+import { addAudienceUser } from "@/server/actions/resend-actions";
 import { markVercelConnectionAttempt } from "@/server/actions/settings";
 import { addToWaitlist } from "@/server/actions/waitlist-actions";
 import { FEATURE_DISABLED_MESSAGE } from "@/server/feature-guard";
@@ -347,13 +343,6 @@ const CASES: ReadonlyArray<GuardedCase> = [
     call: () => addAudienceUser("a@b.test"),
     expect: { success: false, error: FEATURE_DISABLED_MESSAGE },
     untouched: () => [mocks.resendContactsCreate],
-  },
-  {
-    name: "resend-actions.sendFeedback",
-    env: { DISABLE_RESEND: "true" },
-    call: () => sendFeedback("the app is slow"),
-    expect: "throws",
-    untouched: () => [mocks.sendFeedbackEmail],
   },
   {
     name: "file.deleteFileAction",
