@@ -290,7 +290,7 @@ export function formatAge(sinceMs: number, nowMs: number): string {
   return `${Number((minutes / 60).toFixed(1))}h`;
 }
 
-export function describe(run: ReapedRun): string {
+export function describeRun(run: ReapedRun): string {
   const where = run.originKind === "routine_execution" ? "routine slot" : "issue";
   return `${run.identifier} (${where}, ${run.agentName || "unassigned"}): ${run.title}`;
 }
@@ -521,7 +521,7 @@ async function main() {
       // A dry run never records the marker, so diagnosing cannot mute the live
       // sweep's first real log line for the same skip.
       if (!seenSet.has(key)) {
-        console.log(`${stamp} SKIP ${describe(run)}: ${decision.detail}`);
+        console.log(`${stamp} SKIP ${describeRun(run)}: ${decision.detail}`);
         if (!dryRun) newKeys.push(key);
       }
       continue;
@@ -531,7 +531,7 @@ async function main() {
       // Recorded here too, so a dry run reports the decisions a live pass would
       // actually make rather than one retry per agent too many.
       retriedAgentIds.add(run.agentId);
-      console.log(`${stamp} DRY-RUN would retry ${describe(run)} via run ${run.runId}`);
+      console.log(`${stamp} DRY-RUN would retry ${describeRun(run)} via run ${run.runId}`);
       continue;
     }
 
@@ -541,13 +541,13 @@ async function main() {
       // than before and the next reap in this pass is still fair game.
       failures += 1;
       console.error(
-        `${stamp} ERROR retrying ${describe(run)} via run ${run.runId}: ${result.error}`
+        `${stamp} ERROR retrying ${describeRun(run)} via run ${run.runId}: ${result.error}`
       );
       continue;
     }
     retriedAgentIds.add(run.agentId);
     console.log(
-      `${stamp} RETRIED ${describe(run)}: reaped run ${run.runId} -> ${result.runId} ` +
+      `${stamp} RETRIED ${describeRun(run)}: reaped run ${run.runId} -> ${result.runId} ` +
         `(requested ${formatAge(run.requestedAtMs, now)} ago, lease lost ` +
         `${formatAge(run.diedAtMs, now)} ago)`
     );

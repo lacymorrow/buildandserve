@@ -355,7 +355,7 @@ export function formatAge(sinceMs: number, nowMs: number): string {
   return `${Number(hours.toFixed(1))}h`;
 }
 
-function describe(issue: BlockedIssue, nowMs: number): string {
+function describeIssue(issue: BlockedIssue, nowMs: number): string {
   // Hold first, and ahead of `recoveryCause`, because it changes WHO can act.
   // A park with no hold is repaired by whoever owns the issue flipping its
   // status. A park with one is not repairable that way at all -- the watchdog
@@ -407,7 +407,7 @@ export function formatAlert(
     fresh.length === 1
       ? "1 issue just went quiet with nobody told:"
       : `${fresh.length} issues just went quiet with nobody told:`;
-  const named = fresh.slice(0, MAX_NAMED).map((issue) => describe(issue, nowMs));
+  const named = fresh.slice(0, MAX_NAMED).map((issue) => describeIssue(issue, nowMs));
   const rest = fresh.length > MAX_NAMED ? [`+${fresh.length - MAX_NAMED} more`] : [];
   return [head, ...named, ...rest, `Parked in total: ${all.length}.`].join("\n");
 }
@@ -1673,7 +1673,7 @@ async function main() {
     ? currentDeferred
     : unreportedDeferred(currentDeferred, seenKeys);
 
-  for (const issue of current) console.log(describe(issue, now));
+  for (const issue of current) console.log(describeIssue(issue, now));
   console.log(
     `parked: ${current.length} (escalated ${verdict.escalated.length}, orphaned ${verdict.orphaned.length}), ` +
       `declared waits ignored: ${verdict.declared.length}, too recent to judge: ${verdict.young}, new: ${fresh.length}`

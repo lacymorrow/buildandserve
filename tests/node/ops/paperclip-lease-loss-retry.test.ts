@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   decide,
-  describe as describeRun,
+  describeRun,
   formatAge,
   GRACE_MINUTES,
   LEASE_CANCELLATION_SOURCE,
