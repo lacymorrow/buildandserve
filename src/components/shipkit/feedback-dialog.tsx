@@ -23,7 +23,10 @@ interface FeedbackDialogProps {
 
 export const FeedbackDialog = ({ trigger, className }: FeedbackDialogProps) => {
   // Dwell for the mail service guard, which rejects a submit under 3s (LAC-10159).
-  const mountedAt = useRef(Date.now());
+  const mountedAt = useRef<number | null>(null);
+  useEffect(() => {
+    mountedAt.current = Date.now();
+  }, []);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +62,7 @@ export const FeedbackDialog = ({ trigger, className }: FeedbackDialogProps) => {
       const result = await submitFeedback({
         content: feedback.trim(),
         source: "dialog",
-        timeOnPageMs: Date.now() - mountedAt.current,
+        timeOnPageMs: mountedAt.current === null ? 0 : Date.now() - mountedAt.current,
       });
 
       if (result.success) {
