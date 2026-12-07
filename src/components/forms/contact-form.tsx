@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,10 @@ export function ContactForm({ defaultValues, onSuccess, className }: ContactForm
    * measure one (LAC-9922); a missing value is a 400, not a silent pass. A ref, not state, so
    * reading it never re-renders and typing never resets it.
    */
-  const mountedAt = useRef(Date.now());
+  const mountedAt = useRef<number | null>(null);
+  useEffect(() => {
+    mountedAt.current = Date.now();
+  }, []);
 
   const form = useForm<ContactFormData>({
     resolver: zodResolver(contactFormSchema),
@@ -54,7 +57,10 @@ export function ContactForm({ defaultValues, onSuccess, className }: ContactForm
       for (const [key, value] of Object.entries(data)) {
         formData.append(key, value?.toString() ?? "");
       }
-      formData.append("timeOnPageMs", String(Date.now() - mountedAt.current));
+      formData.append(
+        "timeOnPageMs",
+        String(mountedAt.current === null ? 0 : Date.now() - mountedAt.current)
+      );
 
       const result = await submitContactForm(formData);
 
@@ -78,7 +84,7 @@ export function ContactForm({ defaultValues, onSuccess, className }: ContactForm
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className={className}>
+      <form onSubmit={(event) => void form.handleSubmit(onSubmit)(event)} className={className}>
         {/*
           LAC-6012 honeypot. Off-screen, out of the tab order and out of the
           accessibility tree. The data-* attributes tell password managers to

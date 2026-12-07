@@ -70,9 +70,8 @@ interface ServiceBody {
  * is internal, so it goes to the log and the visitor gets the generic line.
  */
 const visitorError = (status: number, body: ServiceBody | null): string => {
-  if (status === 422 && body?.reason && REJECTION_COPY[body.reason]) {
-    return REJECTION_COPY[body.reason] as string;
-  }
+  const copy = status === 422 && body?.reason ? REJECTION_COPY[body.reason] : undefined;
+  if (copy) return copy;
   if (status === 429 && body?.error) return body.error;
   return GENERIC_FAILURE;
 };
