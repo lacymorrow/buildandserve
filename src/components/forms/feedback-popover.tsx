@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLink, Mail } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   PopoverCloseButton,
@@ -17,6 +17,11 @@ import {
 import { submitFeedback } from "@/server/actions/feedback-actions";
 
 export const FeedbackPopover = () => {
+  // Dwell for the mail service guard, which rejects a submit under 3s (LAC-10159).
+  const mountedAt = useRef<number | null>(null);
+  useEffect(() => {
+    mountedAt.current = Date.now();
+  }, []);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +40,7 @@ export const FeedbackPopover = () => {
       const result = await submitFeedback({
         content,
         source: "popover",
+        timeOnPageMs: mountedAt.current === null ? 0 : Date.now() - mountedAt.current,
       });
 
       if (result.success) {
