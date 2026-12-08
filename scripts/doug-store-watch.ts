@@ -58,8 +58,10 @@ const STORES: StoreSpec[] = [
     key: "raw-kratom",
     label: "raw-kratom.com",
     base: "https://raw-kratom.com",
-    platform: "bigcommerce",
-    signupPath: "/login.php?action=create_account",
+    // Moved from BigCommerce to Shopify on 2026-12-07 (DNS 192.200.160.14 ->
+    // 23.227.38.65). Same passwordless /account/register as thepurplehaze.
+    platform: "shopify",
+    signupPath: "/account/register",
   },
   {
     key: "purplehaze",
@@ -505,8 +507,19 @@ async function checkSignup(spec: StoreSpec, page: Page, outDir: string): Promise
     // A 200 proves nothing on storefronts that serve a soft-404, so require a
     // real credential input: a password field (classic) or an email field on
     // the account/auth flow (passwordless).
+    // Shopify's hosted auth page (since ~2026-12-07) renders its Email input
+    // late and not as form > input[type=email], so the old selector counted 0
+    // while the screenshot showed the field. Match by type, name or
+    // autocomplete anywhere on the page, and give it time to render.
+    const emailInput = page.locator(
+      'input[type="email"]:visible, input[name*="email" i]:visible, input[autocomplete="email"]:visible, input[autocomplete="username"]:visible'
+    );
+    await emailInput
+      .first()
+      .waitFor({ state: "visible", timeout: 10_000 })
+      .catch(() => {});
     const passwords = await page.locator('form input[type="password"]:visible').count();
-    const emails = await page.locator('form input[type="email"]:visible').count();
+    const emails = await emailInput.count();
     const landed = page.url();
     const onAuthFlow = /account|auth|login|register|customer/i.test(landed);
     const shot = path.join(outDir, `${spec.key}-signup.png`);
@@ -567,6 +580,31 @@ async function selectProductOptions(page: Page, label: string, notes: string[]):
       notes.push(
         `${label}: could not set product option group ${i} (${(error as Error).message.slice(0, 80)})`
       );
+    }
+  }
+  // raw-kratom.com's Shopify theme (since 2026-12-07) keeps the BigCommerce
+  // "Choose Options" dropdown but without [data-product-attribute], so the loop
+  // above finds nothing and Add to Cart only shows "Please make sure all options
+  // have been filled in." Fill any visible select still on its empty placeholder.
+  const selects = page.locator("select:visible");
+  const selectCount = await selects.count().catch(() => 0);
+  for (let i = 0; i < selectCount; i++) {
+    const select = selects.nth(i);
+    try {
+      if ((await select.inputValue()) !== "") continue;
+      const values = await select
+        .locator("option")
+        .evaluateAll((os) =>
+          os
+            .filter((o) => !(o as HTMLOptionElement).disabled && (o as HTMLOptionElement).value)
+            .map((o) => (o as HTMLOptionElement).value)
+        );
+      if (values[0]) {
+        await select.selectOption(values[0], { timeout: 8_000 });
+        await page.waitForTimeout(600);
+      }
+    } catch (error) {
+      notes.push(`${label}: could not set select ${i} (${(error as Error).message.slice(0, 80)})`);
     }
   }
 }
