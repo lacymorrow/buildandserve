@@ -1,5 +1,7 @@
+import { aiAgents, aiSupport } from "./ai-support";
 import { aiFeatures, aiTools } from "./ai-tools";
 import { codebaseTakeover, figmaToProduct, founderApps, mvp30, rescueProjects } from "./founders";
+import { redesign } from "./redesign";
 import type { Offering } from "./types";
 import { marketingSites, websites } from "./websites";
 
@@ -9,6 +11,8 @@ export type { Offering } from "./types";
 export const offerings: Offering[] = [
   aiTools,
   aiFeatures,
+  aiAgents,
+  aiSupport,
   founderApps,
   mvp30,
   figmaToProduct,
@@ -16,6 +20,7 @@ export const offerings: Offering[] = [
   codebaseTakeover,
   websites,
   marketingSites,
+  redesign,
 ];
 
 export const getOffering = (slug: string): Offering | undefined =>
