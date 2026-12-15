@@ -399,3 +399,9 @@ appends a line here.
   2026-12-11T18:39Z. `add_to_cart` exits 2 for this, and it stays that way until
   Lacy says whether the pause is deliberate. Tracked on LAC-10188: add new
   timestamps there, do not file another ticket.
+- **2026-12-14: the pause is deliberate.** LAC-10195: Doug, via Lacy, stopped
+  Purple Haze online sales on 2026-12-10 with no reopen date; raw-kratom.com is
+  not affected. Until it reopens, exit 2 caused only by thepurplehaze.com
+  `add_to_cart` with the pause text on screen is expected: check the screenshot,
+  file nothing, comment nothing, and close the run. Any other failure is handled
+  as usual. PH cart and checkout go unverified while paused.
