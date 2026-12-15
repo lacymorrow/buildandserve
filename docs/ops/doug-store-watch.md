@@ -19,10 +19,10 @@ The job has to walk the path a paying customer walks and prove it got there.
 
 ## The two stores
 
-| Store             | Platform    | Checkout path            |
-| ----------------- | ----------- | ------------------------ |
-| raw-kratom.com    | BigCommerce | `/cart.php`, `/checkout` |
-| thepurplehaze.com | Shopify     | `/cart`, `/checkout`     |
+| Store             | Platform                               | Checkout path        |
+| ----------------- | -------------------------------------- | -------------------- |
+| raw-kratom.com    | Shopify (BigCommerce until 2026-12-07) | `/cart`, `/checkout` |
+| thepurplehaze.com | Shopify                                | `/cart`, `/checkout` |
 
 ## Hard rules
 
@@ -376,3 +376,20 @@ appends a line here.
   thepurplehaze uses Shopify passwordless accounts, so `/account/register`
   redirects off-domain to `shopify.com/authentication/...` with an email-only
   form. raw-kratom TLS expires 2026-12-21, thepurplehaze 2026-12-12.
+
+- **2026-12-07 (LAC-10165): raw-kratom.com moved from BigCommerce to Shopify.**
+  Between the 13:00Z and 01:00Z runs its apex went from 192.200.160.14 to
+  23.227.38.65. The BigCommerce sitemap found no product (exit 2) and
+  `/login.php?action=create_account` now lands on Shopify's hosted auth page.
+  The job now treats raw-kratom as `shopify` with `/account/register`. Two more
+  things changed in the job, both harness, not store: (1) the RK theme keeps the
+  "Choose Options" Flavor dropdown but without `[data-product-attribute]`, so
+  any visible `<select>` still on its empty placeholder is now filled before
+  Add to Cart (without it the click only shows "Please make sure all options
+  have been filled in"); (2) Shopify's hosted auth page renders its Email input
+  late and not as `form input[type=email]`, which made `signup_form` fail on
+  both stores (email=0 while the screenshot showed the field) since about
+  2026-12-06 01:00Z; the check now waits up to 10s for any email-like input.
+  Verified by hand and by a clean run: RK Kanna Tabs (Watermelon Wave) reached
+  Shopify checkout, $35.00, not submitted. RK checkout shows the shop name
+  "Try Raw Kratom".
