@@ -393,3 +393,9 @@ appends a line here.
   Verified by hand and by a clean run: RK Kanna Tabs (Watermelon Wave) reached
   Shopify checkout, $35.00, not submitted. RK checkout shows the shop name
   "Try Raw Kratom".
+
+- **2026-12-14: thepurplehaze.com ordering is paused.** Announcement bar and the
+  Add to Cart button read "Online ordering is paused for now", first recorded
+  2026-12-11T18:39Z. `add_to_cart` exits 2 for this, and it stays that way until
+  Lacy says whether the pause is deliberate. Tracked on LAC-10188: add new
+  timestamps there, do not file another ticket.
