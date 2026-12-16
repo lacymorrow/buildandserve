@@ -399,3 +399,10 @@ appends a line here.
   2026-12-11T18:39Z. `add_to_cart` exits 2 for this, and it stays that way until
   Lacy says whether the pause is deliberate. Tracked on LAC-10188: add new
   timestamps there, do not file another ticket.
+
+- **2026-12-16: thepurplehaze.com is now behind the Shopify storefront password.**
+  Every page lands on `/password` ("Will be opening soon"), so the run reports
+  `product_page` ADAPT, not the earlier `add_to_cart`. Admin API
+  `onlineStore.passwordProtection.enabled` was `true` at 2026-12-16T14:41Z; the
+  product page was still open on 2026-12-15T01:12Z. No PH purchase path exists
+  while this is on. Same ticket, LAC-10188. Do not file another.
