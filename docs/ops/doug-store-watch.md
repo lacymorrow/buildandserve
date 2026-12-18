@@ -399,3 +399,9 @@ appends a line here.
   2026-12-11T18:39Z. `add_to_cart` exits 2 for this, and it stays that way until
   Lacy says whether the pause is deliberate. Tracked on LAC-10188: add new
   timestamps there, do not file another ticket.
+
+- **2026-12-18: thepurplehaze.com is password-locked.** `/` 302s to `/password`
+  ("Please Log In", "opening soon..."), observed 15:40Z. The harness homepage
+  check still passes (follows the redirect to a 200) and product discovery then
+  exits 2. Timestamp added to LAC-10188. TODO: make the homepage check fail on a
+  `/password` landing.
