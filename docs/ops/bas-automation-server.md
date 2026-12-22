@@ -20,7 +20,7 @@ Ticket: LAC-4279.
 | Paperclip       | 2026.1005.0, pinned, on node 24.21.0. Unchanged for 70 days, which is the point.                                                                                         |
 | Postgres        | real, loopback 5432, 226 tables. Nothing listening on the embedded 54329.                                                                                                |
 | Service         | `paperclip.service` active, `Restart=always`, survives `kill -9`                                                                                                         |
-| Backups         | every 12h to `/var/backups/paperclip`, shipped to the NAS by `bas-ship-backup.timer`; 14 dumps on the NAS, newest 4h old                                                 |
+| Backups         | dumped every 12h to `/var/backups/paperclip`, shipped to the NAS every 6h by `bas-ship-backup.timer`, 14 kept there                                                      |
 | Restore         | tested 2026-10-13 with real rows: 226 tables, company + Operator came back                                                                                               |
 | Company         | **Build and Serve**, prefix `BAS`. Agents: **Operator**, **Keesler Stores**                                                                                              |
 | Routines        | 1 active: _Daily check: USPS manifest count matches labels printed_                                                                                                      |
@@ -221,9 +221,12 @@ which is what makes `/api/health` report a backup age the outside monitor can
 check. 12 and not 24 because the monitor alarms at 26h: a nightly interval
 leaves only two hours of slack before one late run looks like a real failure.
 `bas-ship-backup.timer` copies the newest dump to
-`library:/mnt/user/backups/paperclip-bas/` at 03:30 and keeps 14 there, so the
-off-box copy is never more than 12h behind. A backup that only exists on the box
-it is backing up is not a backup.
+`library:/mnt/user/backups/paperclip-bas/` **every 6 hours** (`OnCalendar=00/6:30`
+plus up to 15m of jitter) and keeps 14 there, so the off-box copy is never more
+than one dump behind. The two cadences differ on purpose: the dump is the
+expensive half, the ship is cheap, and shipping more often than dumping just
+re-sends the same newest file, which is harmless and idempotent. A backup that
+only exists on the box it is backing up is not a backup.
 
 The first dump is taken during setup. Otherwise the box spends its first half day
 with no backup at all, which the monitor correctly reports as a failure the
