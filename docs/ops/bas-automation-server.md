@@ -10,21 +10,21 @@ Ticket: LAC-4279.
 **In service.** Provisioned 2026-10-12 in Falkenstein. State below re-measured
 2026-12-22, 70 days uptime.
 
-| Thing | State |
-|---|---|
-| Hetzner project | BAS Automation (16372856), separate from the production project so this token cannot touch prod |
-| Server | `bas`, id 169986608, `128.140.50.130`, **cx33** (4 vCPU / 8 GB), fsn1, EUR 9.99/mo |
-| Tailnet | `bas.hyrax-boga.ts.net`, `100.117.119.81`, joined 2026-10-13 |
-| ssh keys | `bas-zero-lacy` (131232206), `bas-graphite-fleet-health` (131232207) |
-| Firewall | `bas-automation` (11789519). See [Firewall](#firewall): public tcp/22 is now pinned to one address and later work opened four public ports. No Paperclip port is public. |
-| Paperclip | 2026.1005.0, pinned, on node 24.21.0. Unchanged for 70 days, which is the point. |
-| Postgres | real, loopback 5432, 226 tables. Nothing listening on the embedded 54329. |
-| Service | `paperclip.service` active, `Restart=always`, survives `kill -9` |
-| Backups | every 12h to `/var/backups/paperclip`, shipped to the NAS by `bas-ship-backup.timer`; 14 dumps on the NAS, newest 4h old |
-| Restore | tested 2026-10-13 with real rows: 226 tables, company + Operator came back |
-| Company | **Build and Serve**, prefix `BAS`. Agents: **Operator**, **Keesler Stores** |
-| Routines | 1 active: *Daily check: USPS manifest count matches labels printed* |
-| Monitoring | live on graphite since 2026-10-13. `bas`, `bas-db-backup`, `bas-backup`, `bas-jobs-probe` and one key per client job, all OK |
+| Thing           | State                                                                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Hetzner project | BAS Automation (16372856), separate from the production project so this token cannot touch prod                                                                          |
+| Server          | `bas`, id 169986608, `128.140.50.130`, **cx33** (4 vCPU / 8 GB), fsn1, EUR 9.99/mo                                                                                       |
+| Tailnet         | `bas.hyrax-boga.ts.net`, `100.117.119.81`, joined 2026-10-13                                                                                                             |
+| ssh keys        | `bas-zero-lacy` (131232206), `bas-graphite-fleet-health` (131232207)                                                                                                     |
+| Firewall        | `bas-automation` (11789519). See [Firewall](#firewall): public tcp/22 is now pinned to one address and later work opened four public ports. No Paperclip port is public. |
+| Paperclip       | 2026.1005.0, pinned, on node 24.21.0. Unchanged for 70 days, which is the point.                                                                                         |
+| Postgres        | real, loopback 5432, 226 tables. Nothing listening on the embedded 54329.                                                                                                |
+| Service         | `paperclip.service` active, `Restart=always`, survives `kill -9`                                                                                                         |
+| Backups         | every 12h to `/var/backups/paperclip`, shipped to the NAS by `bas-ship-backup.timer`; 14 dumps on the NAS, newest 4h old                                                 |
+| Restore         | tested 2026-10-13 with real rows: 226 tables, company + Operator came back                                                                                               |
+| Company         | **Build and Serve**, prefix `BAS`. Agents: **Operator**, **Keesler Stores**                                                                                              |
+| Routines        | 1 active: _Daily check: USPS manifest count matches labels printed_                                                                                                      |
+| Monitoring      | live on graphite since 2026-10-13. `bas`, `bas-db-backup`, `bas-backup`, `bas-jobs-probe` and one key per client job, all OK                                             |
 
 Nothing is pending on Lacy. Both hands-on steps cleared on 2026-10-13: the
 Tailscale login, and the Max account as the company's AI connection. The proof
@@ -37,11 +37,11 @@ agent with no connection fails every wake.
 The box stopped being a single-purpose Paperclip host on 2026-10-28. Anything
 you do here has these neighbours:
 
-| What | Where it is documented |
-|---|---|
+| What                                                                                                         | Where it is documented                                                                         |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | `projects-db`, the Postgres that keepsake, hitchhikersgalaxy, shipkit-www, ai-profile-pic and uibrary run on | [bas-projects-db.md](./bas-projects-db.md), [projects-db-backups.md](./projects-db-backups.md) |
-| Doug's shop automations: `doug-bot.service`, `ship-runner.service`, and the `ship-*` timers | [doug-store-watch.md](./doug-store-watch.md), `lacymorrow/keesler-migration` |
-| Docker: `chatwoot-*`, `linger-livekit-1`, `linger-realtime-1`, `linger-redis-1` | their own tickets; `docker ps` on the box is the inventory |
+| Doug's shop automations: `doug-bot.service`, `ship-runner.service`, and the `ship-*` timers                  | [doug-store-watch.md](./doug-store-watch.md), `lacymorrow/keesler-migration`                   |
+| Docker: `chatwoot-*`, `linger-livekit-1`, `linger-realtime-1`, `linger-redis-1`                              | their own tickets; `docker ps` on the box is the inventory                                     |
 
 The Doug store watch itself did **not** move here. It is still routine
 `31ee440c` on the LAC board with its freshness watchdog in launchd on zero,
@@ -82,14 +82,14 @@ Hetzner firewall `bas-automation` (11789519), read back 2026-12-22. It was
 `tcp/22 + udp/41641 + icmp` at bring-up and is not that any more, because other
 tickets put other things on this box.
 
-| Rule | Source | What is behind it |
-|---|---|---|
-| tcp/22 | `178.156.130.157/32` only | ssh, pinned to `coolify-old`. From zero and graphite, ssh goes over the tailnet instead |
-| udp/41641 | world | Tailscale |
-| icmp | world | ping |
-| tcp/26432 | world | `projects-db` Postgres, TLS-only. Decided world-reachable in LAC-6056 |
-| tcp/7881, udp/7882 | world | `linger-livekit-1`, LiveKit's RTC media ports |
-| tcp/80 | world | **nothing listens on 80.** Open rule, no service |
+| Rule               | Source                    | What is behind it                                                                       |
+| ------------------ | ------------------------- | --------------------------------------------------------------------------------------- |
+| tcp/22             | `178.156.130.157/32` only | ssh, pinned to `coolify-old`. From zero and graphite, ssh goes over the tailnet instead |
+| udp/41641          | world                     | Tailscale                                                                               |
+| icmp               | world                     | ping                                                                                    |
+| tcp/26432          | world                     | `projects-db` Postgres, TLS-only. Decided world-reachable in LAC-6056                   |
+| tcp/7881, udp/7882 | world                     | `linger-livekit-1`, LiveKit's RTC media ports                                           |
+| tcp/80             | world                     | **nothing listens on 80.** Open rule, no service                                        |
 
 Read it, do not assume it:
 
@@ -115,11 +115,11 @@ the ticket's numbers were impossible.
 
 Hetzner's live prices on 2026-10-12, for 4 vCPU / 8 GB:
 
-| Type | Location | Price | Note |
-|---|---|---|---|
-| cx33 | fsn1 | **EUR 9.99/mo** | what runs |
-| cpx31 | fsn1 | EUR 20.49/mo | approved ceiling |
-| cpx31 | ash | EUR 73.49/mo | as originally ticketed |
+| Type  | Location | Price           | Note                   |
+| ----- | -------- | --------------- | ---------------------- |
+| cx33  | fsn1     | **EUR 9.99/mo** | what runs              |
+| cpx31 | fsn1     | EUR 20.49/mo    | approved ceiling       |
+| cpx31 | ash      | EUR 73.49/mo    | as originally ticketed |
 
 The ticket asked for CPX31, in Ashburn, at about EUR 15/mo. Those three could not
 all be true: US locations now carry a roughly 3.5x premium across every shared
@@ -167,11 +167,11 @@ ssh graphite 'touch ~/.paperclip/fleet-health/bas-enabled'
 
 Created 2026-10-13. **Keesler Stores** joined later, for Doug's shop work.
 
-| | |
-|---|---|
-| Company | **Build and Serve**, `81dd8f55-cf77-4726-bb91-7f6d6b726ece`, prefix `BAS` |
-| Agent | **Operator**, `fbc7e6a7-28c6-4ff6-8974-48ddd0715096`, `claude_local`, `claude-opus-5` |
-| Agent | **Keesler Stores**, added for Doug's automations |
+|         |                                                                                       |
+| ------- | ------------------------------------------------------------------------------------- |
+| Company | **Build and Serve**, `81dd8f55-cf77-4726-bb91-7f6d6b726ece`, prefix `BAS`             |
+| Agent   | **Operator**, `fbc7e6a7-28c6-4ff6-8974-48ddd0715096`, `claude_local`, `claude-opus-5` |
+| Agent   | **Keesler Stores**, added for Doug's automations                                      |
 
 Not `claude-opus-5-5`: the bundled Claude Code (2.1.257) rejects it, which is why
 the whole fleet sits on Opus 5.
@@ -269,12 +269,12 @@ built to catch. `~/repo/fleet-health/test/` owns the tests for it
 
 Live keys, read back 2026-12-22, all OK:
 
-| Check | Fails when |
-|---|---|
-| `bas` | `https://bas.hyrax-boga.ts.net/api/health` is not ok |
-| `bas-db-backup` | the box's own newest dump is older than 26h, read out of the health payload |
-| `bas-backup` | the newest dump on the NAS is older than 26h, judged on the NAS so a dead box fails too |
-| `bas-jobs-probe` | the per-job freshness probe itself cannot run |
+| Check            | Fails when                                                                                   |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| `bas`            | `https://bas.hyrax-boga.ts.net/api/health` is not ok                                         |
+| `bas-db-backup`  | the box's own newest dump is older than 26h, read out of the health payload                  |
+| `bas-backup`     | the newest dump on the NAS is older than 26h, judged on the NAS so a dead box fails too      |
+| `bas-jobs-probe` | the per-job freshness probe itself cannot run                                                |
 | `bas-job-<slug>` | that one client job has not completed in 9h (`FLEET_HEALTH_BAS_JOB_MAX_HOURS`), or never has |
 
 `bas` and its backup clause were one key at bring-up and were split in LACA-2565:
