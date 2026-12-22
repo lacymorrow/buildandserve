@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -18,7 +18,6 @@ const read = (p: string) => readFileSync(join(root, p), "utf8");
 
 const setup = read("scripts/bas-setup.sh");
 const provision = read("scripts/bas-provision.sh");
-const healthBlock = read("scripts/bas-fleet-health-block.sh");
 const runbook = read("docs/ops/bas-automation-server.md");
 
 const pinnedVersion = () => {
@@ -194,44 +193,16 @@ describe("location is a decision, not a default", () => {
   });
 });
 
-describe("outside monitoring cannot fail open", () => {
-  it("checks liveness, job freshness and off-box backup age separately", () => {
-    expect(healthBlock).toMatch(/check bas "/);
-    expect(healthBlock).toMatch(/check bas-jobs "/);
-    expect(healthBlock).toMatch(/check bas-backup "/);
+describe("the fleet-health block is not vendored here", () => {
+  it("keeps no second copy of the deployed check in this repo", () => {
+    // A vendored copy passes its own tests while the deployed one drifts. The
+    // block and its tests live in ~/repo/fleet-health, which is the only copy
+    // graphite runs. See the runbook's Monitoring section.
+    expect(existsSync(join(root, "scripts/bas-fleet-health-block.sh"))).toBe(false);
+    expect(existsSync(join(root, "scripts/bas-fleet-health-block.test.sh"))).toBe(false);
   });
 
-  it("judges backup age on the NAS, so a dead box still fails", () => {
-    // Asking the box how its backups are going is useless when the box is gone.
-    expect(healthBlock).toContain("100.119.64.141");
-    expect(healthBlock).toMatch(/BAS_NAS_DIR/);
-  });
-
-  it("logs a visible skip while the box does not exist", () => {
-    expect(healthBlock).toMatch(/log "SKIP bas:/);
-  });
-
-  it("namespaces every variable it assigns", () => {
-    // This block is pasted into a 1573-line script of shared globals, whose own
-    // sections prefix their working variables (pc_newest, pc_push_due). A bare
-    // `stale` or `hrs` here can silently collide with another section's, and the
-    // first version of this block shipped exactly that.
-    const assigned = [...healthBlock.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*)=/gm)].map((m) => m[1]);
-    expect(assigned.length).toBeGreaterThan(5);
-    const leaked = assigned.filter((v) => !/^(BAS_|bas_|CHECK_)/.test(v));
-    expect(leaked, `unnamespaced globals: ${leaked.join(", ")}`).toEqual([]);
-  });
-
-  it("reads its loop variables under the same namespace", () => {
-    // `read -r title hours` assigns too, and no regex over `name=` catches it.
-    // Only the block's own loops matter: a `read` inside a quoted remote command
-    // runs in a shell on the far host and cannot collide with anything here.
-    const ownLoops = healthBlock
-      .split("\n")
-      .filter((l) => /^\s*while\s+IFS=/.test(l))
-      .flatMap((l) => (l.match(/read -r ([^\n;]+)/)?.[1] ?? "").trim().split(/\s+/))
-      .filter(Boolean);
-    expect(ownLoops.length).toBeGreaterThan(0);
-    for (const v of ownLoops) expect(v).toMatch(/^bas_/);
+  it("says so in the runbook, so the copy does not come back", () => {
+    expect(runbook).toMatch(/lives in `~\/repo\/fleet-health`, not here/);
   });
 });

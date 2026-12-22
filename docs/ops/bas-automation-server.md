@@ -3,34 +3,50 @@
 The box that runs Build and Serve client automations. Pinned Paperclip on
 Hetzner, real Postgres, backups off the box, watched from somewhere else.
 
-Ticket: LAC-4279. First job it will run: [Doug store watch](./doug-store-watch.md).
+Ticket: LAC-4279.
 
 ## Status
 
-**Running.** Provisioned 2026-10-12 in Falkenstein.
+**In service.** Provisioned 2026-10-12 in Falkenstein. State below re-measured
+2026-12-22, 70 days uptime.
 
 | Thing | State |
 |---|---|
 | Hetzner project | BAS Automation (16372856), separate from the production project so this token cannot touch prod |
 | Server | `bas`, id 169986608, `128.140.50.130`, **cx33** (4 vCPU / 8 GB), fsn1, EUR 9.99/mo |
+| Tailnet | `bas.hyrax-boga.ts.net`, `100.117.119.81`, joined 2026-10-13 |
 | ssh keys | `bas-zero-lacy` (131232206), `bas-graphite-fleet-health` (131232207) |
-| Firewall | `bas-automation` (11789519): inbound tcp/22, udp/41641, icmp. Nothing else. |
-| Paperclip | 2026.1005.0, pinned, on node 24.21.0 |
+| Firewall | `bas-automation` (11789519). See [Firewall](#firewall): public tcp/22 is now pinned to one address and later work opened four public ports. No Paperclip port is public. |
+| Paperclip | 2026.1005.0, pinned, on node 24.21.0. Unchanged for 70 days, which is the point. |
 | Postgres | real, loopback 5432, 226 tables. Nothing listening on the embedded 54329. |
 | Service | `paperclip.service` active, `Restart=always`, survives `kill -9` |
-| Backups | every 12h to `/var/backups/paperclip`, shipped nightly 03:30 to the NAS |
+| Backups | every 12h to `/var/backups/paperclip`, shipped to the NAS by `bas-ship-backup.timer`; 14 dumps on the NAS, newest 4h old |
 | Restore | tested 2026-10-13 with real rows: 226 tables, company + Operator came back |
-| Company | **Build and Serve**, prefix `BAS`, one **Operator** agent (Opus 5, heartbeat off) |
-| Monitoring | installed on graphite, **still skipping**: waiting on the tailnet name |
+| Company | **Build and Serve**, prefix `BAS`. Agents: **Operator**, **Keesler Stores** |
+| Routines | 1 active: *Daily check: USPS manifest count matches labels printed* |
+| Monitoring | live on graphite since 2026-10-13. `bas`, `bas-db-backup`, `bas-backup`, `bas-jobs-probe` and one key per client job, all OK |
 
-Left to do, both needing Lacy:
+Nothing is pending on Lacy. Both hands-on steps cleared on 2026-10-13: the
+Tailscale login, and the Max account as the company's AI connection. The proof
+that the AI connection works is that the board's routine completes on schedule
+and `bas-job-daily-check-usps-manifest-count-matches-labels-p` reads OK; an
+agent with no connection fails every wake.
 
-- **Tailscale.** `tailscale up --hostname=bas` on the box prints a URL she has to
-  open once. Until then there is no `bas.hyrax-boga.ts.net`, the monitor stays
-  off, and the off-box backup cannot reach the NAS (it is a tailnet address).
-- **AI connection.** Wire her Max account as the company's default connection,
-  then enable Operator's heartbeat. See
-  [Company and roster](#company-and-roster).
+### Also on this box
+
+The box stopped being a single-purpose Paperclip host on 2026-10-28. Anything
+you do here has these neighbours:
+
+| What | Where it is documented |
+|---|---|
+| `projects-db`, the Postgres that keepsake, hitchhikersgalaxy, shipkit-www, ai-profile-pic and uibrary run on | [bas-projects-db.md](./bas-projects-db.md), [projects-db-backups.md](./projects-db-backups.md) |
+| Doug's shop automations: `doug-bot.service`, `ship-runner.service`, and the `ship-*` timers | [doug-store-watch.md](./doug-store-watch.md), `lacymorrow/keesler-migration` |
+| Docker: `chatwoot-*`, `linger-livekit-1`, `linger-realtime-1`, `linger-redis-1` | their own tickets; `docker ps` on the box is the inventory |
+
+The Doug store watch itself did **not** move here. It is still routine
+`31ee440c` on the LAC board with its freshness watchdog in launchd on zero,
+deliberately: the thing that notices a job stopped should not be the box the job
+runs on.
 
 ## Why this exists
 
@@ -52,12 +68,45 @@ notices they stopped cannot be the thing that stopped.
 3. **Real Postgres, not the embedded one.** `bas-setup.sh` fails loudly rather
    than quietly running on the embedded database.
 4. **No public Paperclip port.** The control plane binds to 127.0.0.1 and is
-   reached over the tailnet. The firewall allows ssh and Tailscale only.
+   reached over the tailnet. That invariant still holds; the rest of the
+   firewall has moved on, see [Firewall](#firewall).
 5. **No secrets in cloud-init.** Hetzner serves `user_data` back from the API
    and from the box's own metadata service, so anything in it is readable by
    every local process and every holder of the project token. Secrets go over
    ssh, after boot.
 6. **Clients never see the Paperclip board.**
+
+## Firewall
+
+Hetzner firewall `bas-automation` (11789519), read back 2026-12-22. It was
+`tcp/22 + udp/41641 + icmp` at bring-up and is not that any more, because other
+tickets put other things on this box.
+
+| Rule | Source | What is behind it |
+|---|---|---|
+| tcp/22 | `178.156.130.157/32` only | ssh, pinned to `coolify-old`. From zero and graphite, ssh goes over the tailnet instead |
+| udp/41641 | world | Tailscale |
+| icmp | world | ping |
+| tcp/26432 | world | `projects-db` Postgres, TLS-only. Decided world-reachable in LAC-6056 |
+| tcp/7881, udp/7882 | world | `linger-livekit-1`, LiveKit's RTC media ports |
+| tcp/80 | world | **nothing listens on 80.** Open rule, no service |
+
+Read it, do not assume it:
+
+```bash
+curl -s -H "Authorization: Bearer $(cat ~/.paperclip/secrets/hetzner-cloud-token)" \
+  https://api.hetzner.cloud/v1/firewalls | jq '.firewalls[].rules'
+ssh root@bas.hyrax-boga.ts.net 'ss -lntp'
+```
+
+Two things to keep straight:
+
+- **Paperclip is still private.** `3100` binds `127.0.0.1` and no firewall rule
+  exposes it. That is hard rule 4 and it has held.
+- **Public ssh is a dead end.** `tcp/22` answers only `coolify-old`, so if the
+  tailnet is down for this box, ssh from zero or graphite times out and looks
+  exactly like a dead server. Break glass through the Hetzner console, not by
+  widening the rule.
 
 ## Location and cost
 
@@ -116,29 +165,30 @@ ssh graphite 'touch ~/.paperclip/fleet-health/bas-enabled'
 
 ## Company and roster
 
-Created 2026-10-13. Nothing else goes on the roster yet.
+Created 2026-10-13. **Keesler Stores** joined later, for Doug's shop work.
 
 | | |
 |---|---|
 | Company | **Build and Serve**, `81dd8f55-cf77-4726-bb91-7f6d6b726ece`, prefix `BAS` |
 | Agent | **Operator**, `fbc7e6a7-28c6-4ff6-8974-48ddd0715096`, `claude_local`, `claude-opus-5` |
+| Agent | **Keesler Stores**, added for Doug's automations |
 
 Not `claude-opus-5-5`: the bundled Claude Code (2.1.257) rejects it, which is why
 the whole fleet sits on Opus 5.
 
-**Operator's heartbeat is deliberately disabled** (`heartbeat.enabled: false`,
-`wakeOnDemand: true`), the same shape Banks uses on graphite. Until an AI
-connection is wired, a heartbeat-enabled agent would fail every wake, and this
-fleet has already paid for that: mis-classified failures turn into
-`transient_failure` retry storms (LAC-2760). Routines still wake it on demand.
-**Turn the heartbeat on only after a run succeeds.**
+**Operator shipped with its heartbeat deliberately disabled**
+(`heartbeat.enabled: false`, `wakeOnDemand: true`), the same shape Banks uses on
+graphite. With no AI connection wired, a heartbeat-enabled agent fails every
+wake, and this fleet has already paid for that: mis-classified failures turn
+into `transient_failure` retry storms (LAC-2760). Routines wake it on demand
+regardless. Both agents read `idle` on 2026-12-22, not failing.
 
-Still Lacy's to do: wire the Max account as this company's AI connection. The
-token is already on the box in `/etc/paperclip/paperclip.env` as
-`CLAUDE_CODE_OAUTH_TOKEN`, but selecting a company's default connection is a UI
-flow on her account, and on the LAC board it also needed
-`PUT /api/companies/:cid/ai-connections/default` with a `grantId` before the
-default actually moved.
+The AI connection is wired. The token sits on the box in
+`/etc/paperclip/paperclip.env` as `CLAUDE_CODE_OAUTH_TOKEN`; selecting the
+company default was a UI flow on Lacy's account, done 2026-10-13, and on the LAC
+board it also needed `PUT /api/companies/:cid/ai-connections/default` with a
+`grantId` before the default actually moved. It works: the board's daily routine
+completes on schedule, which no agent without a connection can do.
 
 **No cheap model tier on this version.** `runtimeConfig.modelProfiles` is
 rejected outright by 2026.1005.0 ("no longer supported") and the string `cheap`
@@ -206,45 +256,43 @@ to lose. A restore that has never been tried is a guess, not a backup.
 ## Monitoring
 
 Checks live in graphite's `~/.paperclip/fleet-health-check.sh`, section 1c,
-which runs every 15 minutes. The reviewable copy is
-`scripts/bas-fleet-health-block.sh` in this repo; the authoritative one is on
-graphite. No new launchd agent: three of those did not survive the 2026-09-24
-host cutover and nobody noticed for three weeks.
+which runs every 15 minutes. No new launchd agent: three of those did not
+survive the 2026-09-24 host cutover and nobody noticed for three weeks.
+
+**The code lives in `~/repo/fleet-health`, not here.** There is no copy of the
+block in this repo on purpose. A vendored second copy passes its own tests while
+the deployed one drifts, which is the exact stale-green failure this section was
+built to catch. `~/repo/fleet-health/test/` owns the tests for it
+(`laca2565-split-test.sh`, `laca2762-bas-nas-class-test.sh`,
+`lac5980-projects-db-test.sh`), and merging a change there does not deploy it:
+`deploy.sh` from the main clone does.
+
+Live keys, read back 2026-12-22, all OK:
 
 | Check | Fails when |
 |---|---|
-| `bas` | `https://bas.hyrax-boga.ts.net/api/health` is not ok, or its own DB backup is older than 26h |
-| `bas-jobs` | an active routine has not completed in 9h (`FLEET_HEALTH_BAS_JOB_MAX_HOURS`), or has never completed |
+| `bas` | `https://bas.hyrax-boga.ts.net/api/health` is not ok |
+| `bas-db-backup` | the box's own newest dump is older than 26h, read out of the health payload |
 | `bas-backup` | the newest dump on the NAS is older than 26h, judged on the NAS so a dead box fails too |
+| `bas-jobs-probe` | the per-job freshness probe itself cannot run |
+| `bas-job-<slug>` | that one client job has not completed in 9h (`FLEET_HEALTH_BAS_JOB_MAX_HOURS`), or never has |
+
+`bas` and its backup clause were one key at bring-up and were split in LACA-2565:
+a single key can only ever report whichever of two causes failed first. The
+single `bas-jobs` key was retired the same way, into one key per client job plus
+a probe, so a board that drops to zero routines no longer reads green. **That
+closes the gap this runbook used to list as open**: the deactivated-routine half
+is covered by the probe, and the blank-board half by `database.mode: postgres`.
 
 Alerts go out on the existing path: Slack, the Lifeboard board line, and a
-Paperclip issue. All three checks also appear in `state/vitals.json`.
+Paperclip issue. The checks also appear in `state/vitals.json`.
 
 Until `~/.paperclip/fleet-health/bas-enabled` exists the section logs a visible
-`SKIP bas` line every run, so an unbuilt box cannot hide.
+`SKIP bas` line every run, so an unbuilt box cannot hide. The marker went in on
+graphite 2026-10-13; the checks have not skipped since.
 
-`bas-jobs` deliberately only runs when `bas` passed. When the control plane is
-down, one alarm for one cause is enough.
-
-**Known gap, close it when the Doug job lands.** `bas-jobs` treats "no active
-routines" as OK, because that is the honest state of a box built before its first
-job is scheduled. Once a job exists, zero routines is no longer benign: a routine
-someone deactivated, or a board that came up blank, would read green. The fix is
-to alarm when the routine count drops to zero after having been non-zero. Not
-built yet, because until the first routine exists there is nothing to drop from.
-Pointing `database.mode` at the real Postgres (see below) removes the blank-board
-half of this; the deactivated-routine half is still open.
-
-Because the box does not exist yet, the monitor's own dry run only ever reaches
-the skip branch, so the failure branches would otherwise ship unverified.
-`scripts/bas-fleet-health-block.test.sh` stubs `curl`, `ssh`, `log` and `check`
-and asserts all nine outcomes, including against the copy actually installed on
-graphite:
-
-```bash
-./scripts/bas-fleet-health-block.test.sh                 # the copy in this repo
-BLOCK=/tmp/installed-block.sh ./scripts/bas-fleet-health-block.test.sh
-```
+The per-job checks deliberately only run when `bas` passed. When the control
+plane is down, one alarm for one cause is enough.
 
 To prove the alert path end to end without breaking anything:
 
@@ -258,13 +306,20 @@ is untouched and the next real run does not log a fake recovery.
 
 ## Demo test
 
-LAC-4279 is done when all of this is on the ticket:
+All five, with evidence, as of 2026-12-22:
 
-- [ ] `curl https://bas.hyrax-boga.ts.net/api/health` output (needs the tailnet)
-- [x] `systemctl kill -s KILL paperclip` followed by health coming back on its own
-- [ ] a fleet-health alert fired on purpose, screenshotted (needs the tailnet)
+- [x] `curl https://bas.hyrax-boga.ts.net/api/health` → `status: ok`,
+      `version: 2026.1005.0`, 70 days uptime
+- [x] `systemctl kill -s KILL paperclip` followed by health coming back on its
+      own (2026-10-13, below)
+- [x] a fleet-health alert fired. It did not need forcing: `bas` and
+      `bas-backup` both filed cards on 2026-12-07 and both recovered. The state
+      files on graphite carry the issue ids
 - [x] the restore log above, re-run with real rows
-- [ ] one successful Doug store watch run on this box (needs the AI connection)
+- [x] client jobs run here. `ship-deploy`, `ship-morning`, `ship-preview`,
+      `ship-watch-signin` and `ship-watch-finished` all fired on schedule today,
+      and the board's daily USPS routine is green. The store watch itself stayed
+      on zero on purpose ([Status](#status))
 
 The kill test, 2026-10-13, nothing touched it but systemd:
 
