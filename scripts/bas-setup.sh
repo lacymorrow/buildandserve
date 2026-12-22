@@ -208,12 +208,16 @@ ExecStart=/usr/local/bin/bas-ship-backup.sh
 SVC
   cat > /etc/systemd/system/bas-ship-backup.timer <<'TMR'
 [Unit]
-Description=Nightly off-box Paperclip backup
+Description=Off-box Paperclip backup, every 6h
 
 [Timer]
-OnCalendar=03:30
+# Every 6h, not nightly. The monitor alarms when the NAS copy passes 26h, so a
+# once-a-day ship leaves two hours of slack and one late run reads as a real
+# failure. This is what the live box has run since bring-up; the script said
+# 03:30 for 70 days, so a rebuild would have quietly gone back to nightly.
+OnCalendar=00/6:30
 RandomizedDelaySec=15m
-# Catch up after a reboot instead of silently skipping a night.
+# Catch up after a reboot instead of silently skipping a run.
 Persistent=true
 
 [Install]

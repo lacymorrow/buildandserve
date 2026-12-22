@@ -116,6 +116,28 @@ describe("the box survives being killed, and its logs stay bounded", () => {
     expect(Number((m as RegExpMatchArray)[1])).toBeGreaterThanOrEqual(24);
   });
 
+  it("ships to the NAS more often than the monitor's 26h alarm", () => {
+    // The script said OnCalendar=03:30 for 70 days while the live box ran every
+    // 6h, so a rebuild from this script would have silently gone back to a
+    // nightly ship: 24h of lag against a 26h alarm is two hours of slack.
+    const m = setup.match(/^OnCalendar=(\S+)$/m);
+    expect(m, "bas-setup.sh must declare the ship timer's OnCalendar").not.toBeNull();
+    const spec = (m as RegExpMatchArray)[1];
+    const every = spec.match(/^(\d+)\/(\d+):\d+$/);
+    expect(every, `OnCalendar=${spec} is not a repeating interval`).not.toBeNull();
+    const hours = Number((every as RegExpMatchArray)[2]);
+    expect(hours).toBeGreaterThan(0);
+    expect(hours).toBeLessThanOrEqual(12);
+  });
+
+  it("states the same ship cadence in the runbook as the script installs", () => {
+    // The runbook going false while the box drifts is the failure this ticket
+    // spent 70 days demonstrating. Pin the claim to the source of truth.
+    const spec = (setup.match(/^OnCalendar=(\S+)$/m) as RegExpMatchArray)[1];
+    expect(runbook).toContain(`\`OnCalendar=${spec}\``);
+    expect(runbook).not.toMatch(/ships? the newest dump[^.]*nightly/i);
+  });
+
   it("starts the off-box backup timer instead of only enabling it", () => {
     // Plain `enable` leaves it inactive until the next boot, so the only copy of
     // the database stays on the box it is backing up. That shipped once.
