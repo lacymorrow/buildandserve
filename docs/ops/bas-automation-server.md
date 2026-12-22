@@ -89,7 +89,7 @@ tickets put other things on this box.
 | icmp               | world                     | ping                                                                                    |
 | tcp/26432          | world                     | `projects-db` Postgres, TLS-only. Decided world-reachable in LAC-6056                   |
 | tcp/7881, udp/7882 | world                     | `linger-livekit-1`, LiveKit's RTC media ports                                           |
-| tcp/80             | world                     | **nothing listens on 80.** Open rule, no service                                        |
+| tcp/80             | world                     | certbot. Load-bearing, see below                                                        |
 
 Read it, do not assume it:
 
@@ -99,7 +99,7 @@ curl -s -H "Authorization: Bearer $(cat ~/.paperclip/secrets/hetzner-cloud-token
 ssh root@bas.hyrax-boga.ts.net 'ss -lntp'
 ```
 
-Two things to keep straight:
+Three things to keep straight:
 
 - **Paperclip is still private.** `3100` binds `127.0.0.1` and no firewall rule
   exposes it. That is hard rule 4 and it has held.
@@ -107,6 +107,13 @@ Two things to keep straight:
   tailnet is down for this box, ssh from zero or graphite times out and looks
   exactly like a dead server. Break glass through the Hetzner console, not by
   widening the rule.
+- **Do not close tcp/80.** `ss -lntp` shows nothing listening on it, which reads
+  like a stray rule, and it is not. Certbot renews
+  `projects-db.cloud0.dev` with `authenticator = standalone` and
+  `pref_challs = http-01` from `/etc/cron.d/certbot` every 12h, binding 80 only
+  for the length of the challenge. Close the rule and the TLS cert that five
+  client sites reach their database through stops renewing, silently, until it
+  expires.
 
 ## Location and cost
 
